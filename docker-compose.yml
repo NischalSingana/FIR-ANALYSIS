@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  backend:
+    build: ./backend
+    container_name: fir-analysis-backend
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    environment:
+      - PORT=5001
+      # Add other environment variables here or use an env_file
+      # - DB_HOST=postgres
+      # - DB_USER=your_user
+      # - DB_PASSWORD=your_password
+      # - DB_NAME=your_db
+    env_file:
+      - ./backend/.env
+
+  frontend:
+    build: ./frontend
+    container_name: fir-analysis-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://backend:5001 # Or public URL if needed
+    depends_on:
+      - backend
+
+# If you need a database service within docker-compose, uncomment below
+#   postgres:
+#     image: postgres:15-alpine
+#     container_name: fir-analysis-db
+#     restart: always
+#     environment:
+#       POSTGRES_USER: your_user
+#       POSTGRES_PASSWORD: your_password
+#       POSTGRES_DB: fir_analysis_db
+#     volumes:
+#       - pgdata:/var/lib/postgresql/data
+#     ports:
+#       - "5432:5432"
+
+# volumes:
+#   pgdata:
