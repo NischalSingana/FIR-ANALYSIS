@@ -16,6 +16,17 @@ services:
       # - DB_NAME=your_db
     env_file:
       - ./backend/.env
+      - AI_SERVICE_URL=http://ai-service:8000/process_fir
+
+  ai-service:
+    build: ./ai_service
+    container_name: fir-analysis-ai
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    # Mount volumes/secrets if needed (e.g. google credentials)
+    # volumes:
+    #   - ./ai_service/google_credentials.json:/app/google_credentials.json
 
   frontend:
     build: ./frontend
