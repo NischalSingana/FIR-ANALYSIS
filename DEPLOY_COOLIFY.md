@@ -37,7 +37,6 @@ Coolify will detect the `docker-compose.yml` file.
 | `R2_ACCESS_KEY_ID`     | Cloudflare R2 Access Key ID.                                                                                   |
 | `R2_SECRET_ACCESS_KEY` | Cloudflare R2 Secret Access Key.                                                                               |
 | `R2_BUCKET_NAME`       | Name of your R2 bucket (e.g., `fir-analysis-pdfs`).                                                            |
-| `R2_PUBLIC_URL`        | (Optional) Public URL for the bucket (e.g., `https://pub-xxxx.r2.dev`).                                        |
 | `GROQ_KEY_1`           | Your Groq API Key.                                                                                             |
 
 #### AI Service Variables
