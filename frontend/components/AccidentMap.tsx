@@ -60,14 +60,19 @@ export default function AccidentMap() {
 
   // Initialize map (client-side only)
   useEffect(() => {
-    if (typeof window === "undefined" || !mapContainerRef.current) return;
-    if (mapRef.current) return; // Already initialized
+    if (typeof window === "undefined") return;
+
+    let isMounted = true;
 
     // Dynamically import Leaflet (SSR-safe)
     const initMap = async () => {
       const L = (await import("leaflet")).default;
       // @ts-expect-error - CSS import for side effects
       await import("leaflet/dist/leaflet.css");
+
+      if (!isMounted) return;
+      if (!mapContainerRef.current) return;
+      if (mapRef.current) return; // Already initialized
 
       // Fix default marker icons
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -81,7 +86,7 @@ export default function AccidentMap() {
           "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
       });
 
-      const map = L.map(mapContainerRef.current!, {
+      const map = L.map(mapContainerRef.current, {
         center: [16.5062, 80.648],
         zoom: 12,
         zoomControl: true,
@@ -95,13 +100,18 @@ export default function AccidentMap() {
         maxZoom: 19,
       }).addTo(map);
 
-      mapRef.current = map;
-      setLeafletLoaded(true);
+      if (isMounted) {
+        mapRef.current = map;
+        setLeafletLoaded(true);
+      } else {
+        map.remove();
+      }
     };
 
     initMap();
 
     return () => {
+      isMounted = false;
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;

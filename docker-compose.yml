@@ -9,14 +9,22 @@ services:
       - "5001:5001"
     environment:
       - PORT=5001
-      # Add other environment variables here or use an env_file
-      # - DB_HOST=postgres
-      # - DB_USER=your_user
-      # - DB_PASSWORD=your_password
-      # - DB_NAME=your_db
-    env_file:
-      - ./backend/.env
       - AI_SERVICE_URL=http://ai-service:8000/process_fir
+      # Defined in Coolify UI
+      - DATABASE_URL=${DATABASE_URL}
+      # Cloudflare R2 Storage
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME}
+      - R2_PUBLIC_URL=${R2_PUBLIC_URL}
+      # LLM Keys (Configure at least one)
+      - GROQ_KEY_1=${GROQ_KEY_1}
+      - GROQ_KEY_2=${GROQ_KEY_2}
+      - OPENROUTER_KEY_1=${OPENROUTER_KEY_1}
+      - OPENROUTER_KEY_2=${OPENROUTER_KEY_2}
+    depends_on:
+      - ai-service
 
   ai-service:
     build: ./ai_service
@@ -24,9 +32,9 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
-    # Mount volumes/secrets if needed (e.g. google credentials)
-    # volumes:
-    #   - ./ai_service/google_credentials.json:/app/google_credentials.json
+    environment:
+      # Paste the content of google_credentials.json into this variable in Coolify
+      - GOOGLE_CREDENTIALS_JSON=${GOOGLE_CREDENTIALS_JSON}
 
   frontend:
     build: ./frontend
@@ -35,23 +43,8 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://backend:5001 # Or public URL if needed
+      # This must be the PUBLIC URL of the backend (e.g. https://api.yourdomain.com)
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
     depends_on:
       - backend
 
-# If you need a database service within docker-compose, uncomment below
-#   postgres:
-#     image: postgres:15-alpine
-#     container_name: fir-analysis-db
-#     restart: always
-#     environment:
-#       POSTGRES_USER: your_user
-#       POSTGRES_PASSWORD: your_password
-#       POSTGRES_DB: fir_analysis_db
-#     volumes:
-#       - pgdata:/var/lib/postgresql/data
-#     ports:
-#       - "5432:5432"
-
-# volumes:
-#   pgdata:

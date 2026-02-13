@@ -191,7 +191,7 @@ interface StatCardProps {
 }
 
 function StatCard({ label, value, sub, color }: StatCardProps) {
-    const colors: any = {
+    const colors: Record<StatCardProps['color'], string> = {
         blue: 'text-blue-400 border-blue-500/30 bg-blue-500/10',
         red: 'text-red-400 border-red-500/30 bg-red-500/10',
         orange: 'text-amber-400 border-amber-500/30 bg-amber-500/10',

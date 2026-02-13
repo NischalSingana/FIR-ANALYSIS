@@ -1,5 +1,6 @@
 import shutil
 import os
+import json
 import io
 import traceback
 from fastapi import FastAPI, File, UploadFile, HTTPException
@@ -18,18 +19,28 @@ from google.cloud import vision
 from google.oauth2 import service_account
 
 # Path to the service account JSON key
+# Path to the service account JSON key
 CREDENTIALS_PATH = os.path.join(os.path.dirname(__file__), "google_credentials.json")
+GOOGLE_CREDENTIALS_JSON = os.getenv("GOOGLE_CREDENTIALS_JSON")
 
 vision_client = None
-if os.path.exists(CREDENTIALS_PATH):
-    try:
+
+try:
+    if os.path.exists(CREDENTIALS_PATH):
+        print(f"🔑 Loading credentials from file: {CREDENTIALS_PATH}")
         credentials = service_account.Credentials.from_service_account_file(CREDENTIALS_PATH)
         vision_client = vision.ImageAnnotatorClient(credentials=credentials)
         print("✅ Google Vision API client initialized")
-    except Exception as e:
-        print(f"⚠️ Google Vision API setup failed: {e}")
-else:
-    print(f"⚠️ Google credentials not found at: {CREDENTIALS_PATH}")
+    elif GOOGLE_CREDENTIALS_JSON:
+        print("🔑 Loading credentials from GOOGLE_CREDENTIALS_JSON environment variable")
+        creds_dict = json.loads(GOOGLE_CREDENTIALS_JSON)
+        credentials = service_account.Credentials.from_service_account_info(creds_dict)
+        vision_client = vision.ImageAnnotatorClient(credentials=credentials)
+        print("✅ Google Vision API client initialized")
+    else:
+        print(f"⚠️ Google credentials not found at {CREDENTIALS_PATH} or in GOOGLE_CREDENTIALS_JSON env var")
+except Exception as e:
+    print(f"⚠️ Google Vision API setup failed: {e}")
 
 # ========== SpaCy Setup ==========
 nlp = None
