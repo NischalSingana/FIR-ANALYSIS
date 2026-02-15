@@ -27,6 +27,7 @@ import {
     Map as MapIcon, 
     TrendingUp 
 } from 'lucide-react';
+import { API_BASE_URL } from '@/lib/api';
 
 const AccidentMap = dynamic(() => import('@/components/AccidentMap'), {
     ssr: false,
@@ -46,7 +47,7 @@ export default function Dashboard() {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        fetch('http://localhost:5001/api/stats')
+        fetch(`${API_BASE_URL}/stats`)
             .then(res => res.json())
             .then(data => {
                 setStats(data);

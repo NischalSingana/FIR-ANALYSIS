@@ -17,6 +17,7 @@ const AccidentMap = dynamic(() => import("@/components/AccidentMap"), {
 });
 
 import { Map, Layers, Database, AlertCircle } from 'lucide-react';
+import { API_BASE_URL } from "@/lib/api";
 
 export default function HotspotsPage() {
   const [geocoding, setGeocoding] = useState(false);
@@ -26,7 +27,7 @@ export default function HotspotsPage() {
     setGeocoding(true);
     setGeocodeResult(null);
     try {
-      const res = await fetch("http://localhost:5001/api/map/geocode-all", {
+      const res = await fetch(`${API_BASE_URL}/map/geocode-all`, {
         method: "POST",
       });
       const data = await res.json();

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { RefreshCw, Shield, AlertTriangle, Lightbulb, UserCheck, TrendingUp } from 'lucide-react';
+import { API_BASE_URL } from "@/lib/api";
 
 interface AnalysisData {
     total_accidents: number;
@@ -25,7 +26,7 @@ export default function InsightsPage() {
     const fetchInsights = async () => {
         setRefreshing(true);
         try {
-            const res = await fetch('http://localhost:5001/api/insights');
+            const res = await fetch(`${API_BASE_URL}/insights`);
             const result = await res.json();
             if (result.success) {
                 // Flatten the response if it's nested

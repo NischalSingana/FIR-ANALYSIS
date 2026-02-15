@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { API_BASE_URL } from "@/lib/api";
 
 interface AccidentMarker {
   id: number;
@@ -45,7 +46,7 @@ export default function AccidentMap() {
 
   // Load data
   useEffect(() => {
-    fetch("http://localhost:5001/api/map/locations")
+    fetch(`${API_BASE_URL}/map/locations`)
       .then((res) => res.json())
       .then((data) => {
         setMapData(data);
@@ -185,7 +186,7 @@ export default function AccidentMap() {
 
     const addHeatmap = async () => {
       try {
-        const res = await fetch("http://localhost:5001/api/map/heatmap");
+        const res = await fetch(`${API_BASE_URL}/map/heatmap`);
         const heatData = await res.json();
 
         if (!heatData.data || heatData.data.length === 0) return;

@@ -10,6 +10,7 @@ import {
     ArrowRight,
     Shield
 } from 'lucide-react';
+import { API_BASE_URL } from '@/lib/api';
 
 const LOADING_STEPS = [
     "Uploading Document...",
@@ -62,7 +63,7 @@ export default function UploadPage() {
         formData.append('file', file);
 
         try {
-            const res = await fetch('http://localhost:5001/api/upload', {
+            const res = await fetch(`${API_BASE_URL}/upload`, {
                 method: 'POST',
                 body: formData,
             });
@@ -80,7 +81,7 @@ export default function UploadPage() {
             console.error(error);
             setStatus('error');
             if (error instanceof TypeError && error.message === 'Failed to fetch') {
-                setMessage('Cannot connect to backend server. Make sure the backend is running on port 5001.');
+                setMessage('Cannot connect to backend server. Make sure the backend is running.');
             } else if (error instanceof Error) {
                 setMessage(error.message);
             } else {

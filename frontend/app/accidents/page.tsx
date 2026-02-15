@@ -12,6 +12,7 @@ import {
     Users,
     Car
 } from 'lucide-react';
+import { API_BASE_URL } from "@/lib/api";
 
 interface Accident {
     id: number;
@@ -32,7 +33,7 @@ export default function AccidentsPage() {
     const [searchTerm, setSearchTerm] = useState('');
 
     useEffect(() => {
-        fetch('http://localhost:5001/api/accidents')
+        fetch(`${API_BASE_URL}/accidents`)
             .then(res => res.json())
             .then(data => {
                 if (data.success) {

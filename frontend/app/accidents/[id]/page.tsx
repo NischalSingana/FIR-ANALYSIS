@@ -14,6 +14,7 @@ import {
     Shield, 
     CheckCircle 
 } from 'lucide-react';
+import { API_BASE_URL, BASE_URL } from "@/lib/api";
 
 const MiniMap = dynamic(() => import("@/components/MiniMap"), { 
     ssr: false,
@@ -70,7 +71,7 @@ export default function AccidentDetailPage() {
     useEffect(() => {
         if (!id) return;
 
-        fetch(`http://localhost:5001/api/accidents/${id}`)
+        fetch(`${API_BASE_URL}/accidents/${id}`)
             .then(res => {
                 if (!res.ok) throw new Error("Accident not found");
                 return res.json();
@@ -306,7 +307,7 @@ export default function AccidentDetailPage() {
                                 href={
                                     accident.pdf_url.startsWith('http') 
                                     ? accident.pdf_url 
-                                    : `http://localhost:5001/uploads/${accident.pdf_url.split(/[/\\]/).pop()}`
+                                    : `${BASE_URL}/uploads/${accident.pdf_url.split(/[/\\]/).pop()}`
                                 } 
                                 target="_blank" 
                                 rel="noopener noreferrer"
