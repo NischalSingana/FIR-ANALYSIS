@@ -12,7 +12,9 @@ import {
     PieChart, 
     Pie, 
     Cell, 
-    Legend 
+    Legend,
+    BarChart,
+    Bar
 } from 'recharts';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -25,7 +27,12 @@ import {
     BarChart2, 
     PieChart as PieChartIcon, 
     Map as MapIcon, 
-    TrendingUp 
+    TrendingUp,
+    Clock,
+    Users,
+    ChevronRight,
+    Zap,
+    Target
 } from 'lucide-react';
 import { API_BASE_URL } from '@/lib/api';
 
@@ -41,9 +48,30 @@ const AccidentMap = dynamic(() => import('@/components/AccidentMap'), {
     ),
 });
 
+interface StatsData {
+    total_accidents: number;
+    severity: { severity: string; count: number }[];
+    time_analysis: { hour: number; count: number }[];
+    top_causes: { cause: string; count: number }[];
+    monthly_trend: { month: string; count: number }[];
+    avg_confidence: number;
+    recent_accidents: {
+        id: number;
+        fir_number: string;
+        severity: string;
+        cause: string;
+        incident_date: string;
+        created_at: string;
+        area: string;
+        city: string;
+    }[];
+    total_victims: number;
+    fatality_rate: number;
+    peak_hour: { hour: number; count: number } | null;
+}
+
 export default function Dashboard() {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const [stats, setStats] = useState<any>(null); 
+    const [stats, setStats] = useState<StatsData | null>(null); 
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -59,40 +87,38 @@ export default function Dashboard() {
             });
     }, []);
 
+    if (!stats) {
+        return loading ? (
+            <div className="flex items-center justify-center min-h-[60vh]">
+                <div className="w-12 h-12 border-4 border-slate-700 border-t-indigo-500 rounded-full animate-spin" />
+            </div>
+        ) : null;
+    }
+
     // Summary Calculations
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const totalAccidents = stats?.severity?.reduce((acc: number, curr: any) => acc + parseInt(curr.count), 0) || 0;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const fatalAccidents = stats?.severity?.find((s: any) => s.severity === 'Fatal')?.count || 0;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const grievousAccidents = stats?.severity?.find((s: any) => s.severity === 'Grievous')?.count || 0;
+    const totalAccidents = stats.total_accidents;
+    const fatalAccidents = stats.severity?.find(s => s.severity === 'Fatal')?.count || 0;
+    const grievousAccidents = stats.severity?.find(s => s.severity === 'Grievous')?.count || 0;
+    const avgConfidence = stats.avg_confidence ? Math.round(stats.avg_confidence * 100) : 0;
     
     // Prepare Chart Data
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const severityData = stats?.severity?.map((s: any) => ({ 
+    const severityData = stats.severity?.map(s => ({ 
         name: s.severity, 
-        value: parseInt(s.count) 
+        value: s.count 
     })) || [];
     
-    // Sort time data
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const timeData = stats?.time_analysis?.map((t: any) => ({
+    const timeData = stats.time_analysis?.map(t => ({
         hour: `${t.hour}:00`,
-        accidents: parseInt(t.count)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    })).sort((a: any, b: any) => parseInt(a.hour) - parseInt(b.hour)) || [];
+        accidents: t.count
+    })).sort((a, b) => parseInt(a.hour) - parseInt(b.hour)) || [];
 
-    const SEVERITY_COLORS = ['#ef4444', '#f59e0b', '#3b82f6', '#94a3b8']; // Red, Orange, Blue, Slate
+    const causeData = stats.top_causes?.slice(0, 6).map(c => ({
+        name: c.cause.length > 20 ? c.cause.substring(0, 20) + '...' : c.cause,
+        fullName: c.cause,
+        count: c.count
+    })) || [];
 
-    if (loading) {
-        return (
-            <div className="flex items-center justify-center min-h-[60vh]">
-                <div className="relative">
-                    <div className="w-12 h-12 border-4 border-slate-700 border-t-indigo-500 rounded-full animate-spin"></div>
-                </div>
-            </div>
-        );
-    }
+    const SEVERITY_COLORS = ['#ef4444', '#f59e0b', '#3b82f6', '#22c55e', '#94a3b8'];
 
     return (
         <div className="space-y-8">
@@ -100,7 +126,7 @@ export default function Dashboard() {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-slate-400">
-                        Overview
+                        Command Center
                     </h1>
                     <p className="text-slate-400 mt-1">Real-time accident monitoring & analysis</p>
                 </div>
@@ -113,30 +139,36 @@ export default function Dashboard() {
                 </Link>
             </div>
 
-            {/* Stats Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {/* Stats Grid — 5 Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                 <StatCard 
                     label="Total Accidents" 
                     value={totalAccidents} 
                     icon={<FileText className="text-slate-400" size={20} />} 
-                    trend="+12% this month"
                 />
                 <StatCard 
                     label="Fatalities" 
                     value={fatalAccidents} 
                     icon={<AlertTriangle className="text-red-400" size={20} />} 
-                    trendColor="text-red-400"
                     color="text-red-500"
+                    trend={`${stats.fatality_rate}% fatal rate`}
+                    trendColor="text-red-400"
                 />
                 <StatCard 
-                    label="Critical Injuries" 
+                    label="Grievous" 
                     value={grievousAccidents} 
                     icon={<Activity className="text-orange-400" size={20} />} 
                     color="text-orange-500"
                 />
                 <StatCard 
-                    label="Avg. Confidence" 
-                    value="94%" 
+                    label="Total Victims" 
+                    value={stats.total_victims} 
+                    icon={<Users className="text-purple-400" size={20} />} 
+                    color="text-purple-500"
+                />
+                <StatCard 
+                    label="AI Confidence" 
+                    value={`${avgConfidence}%`} 
                     icon={<CheckCircle className="text-emerald-400" size={20} />} 
                     color="text-emerald-500"
                     trend="High Accuracy"
@@ -144,7 +176,22 @@ export default function Dashboard() {
                 />
             </div>
 
-            {/* Charts Section */}
+            {/* Peak Hour Alert */}
+            {stats.peak_hour && (
+                <div className="flex items-center gap-4 p-4 bg-amber-500/5 border border-amber-500/20 rounded-xl">
+                    <div className="p-2.5 bg-amber-500/10 rounded-lg">
+                        <Zap className="text-amber-400" size={20} />
+                    </div>
+                    <div>
+                        <p className="text-sm font-semibold text-amber-300">Peak Danger Hour</p>
+                        <p className="text-xs text-slate-400">
+                            Most accidents occur at <span className="text-white font-bold">{stats.peak_hour.hour}:00</span> ({stats.peak_hour.count} incidents recorded)
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            {/* Charts Row 1: Time Trend + Severity */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 {/* Time Trend (Area Chart) */}
                 <div className="lg:col-span-2 bg-slate-900/50 backdrop-blur-md p-6 rounded-2xl border border-slate-800 shadow-xl">
@@ -203,8 +250,7 @@ export default function Dashboard() {
                                     dataKey="value"
                                     stroke="none"
                                 >
-                                    {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                                    {severityData.map((entry: any, index: number) => (
+                                    {severityData.map((_entry, index: number) => (
                                         <Cell key={`cell-${index}`} fill={SEVERITY_COLORS[index % SEVERITY_COLORS.length]} />
                                     ))}
                                 </Pie>
@@ -215,7 +261,6 @@ export default function Dashboard() {
                                 <Legend verticalAlign="bottom" height={36} iconType="circle" />
                             </PieChart>
                         </ResponsiveContainer>
-                        {/* Center Stats */}
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none pb-8">
                            <div className="text-center">
                                 <p className="text-3xl font-bold text-white">{totalAccidents}</p>
@@ -223,6 +268,81 @@ export default function Dashboard() {
                            </div>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            {/* Charts Row 2: Top Causes + Recent Activity */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                {/* Top Causes Bar Chart */}
+                <div className="lg:col-span-2 bg-slate-900/50 backdrop-blur-md p-6 rounded-2xl border border-slate-800 shadow-xl">
+                    <div className="flex items-center justify-between mb-6">
+                        <div>
+                            <h2 className="text-lg font-semibold text-slate-200">Root Cause Analysis</h2>
+                            <p className="text-sm text-slate-500">Top accident causes by frequency</p>
+                        </div>
+                        <div className="p-2 bg-slate-800 rounded-lg">
+                            <Target size={18} className="text-slate-400" />
+                        </div>
+                    </div>
+                    <div className="h-[300px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={causeData} layout="vertical">
+                                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" horizontal={false} />
+                                <XAxis type="number" stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
+                                <YAxis dataKey="name" type="category" stroke="#64748b" fontSize={11} tickLine={false} axisLine={false} width={150} />
+                                <RechartsTooltip 
+                                    contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px' }}
+                                    itemStyle={{ color: '#e2e8f0' }}
+                                />
+                                <Bar dataKey="count" fill="#8b5cf6" radius={[0, 6, 6, 0]} barSize={20} />
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                </div>
+
+                {/* Recent Activity */}
+                <div className="bg-slate-900/50 backdrop-blur-md p-6 rounded-2xl border border-slate-800 shadow-xl">
+                    <div className="flex items-center justify-between mb-6">
+                        <div>
+                            <h2 className="text-lg font-semibold text-slate-200">Recent Activity</h2>
+                            <p className="text-sm text-slate-500">Latest processed FIRs</p>
+                        </div>
+                        <div className="p-2 bg-slate-800 rounded-lg">
+                            <Clock size={18} className="text-slate-400" />
+                        </div>
+                    </div>
+                    <div className="space-y-3">
+                        {stats.recent_accidents && stats.recent_accidents.length > 0 ? (
+                            stats.recent_accidents.map(acc => (
+                                <Link 
+                                    key={acc.id} 
+                                    href={`/accidents/${acc.id}`}
+                                    className="group flex items-center gap-3 p-3 bg-slate-800/50 hover:bg-slate-800 rounded-xl border border-slate-700/50 hover:border-indigo-500/30 transition-all"
+                                >
+                                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                                        acc.severity === 'Fatal' ? 'bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.5)]' :
+                                        acc.severity === 'Grievous' ? 'bg-amber-500' : 'bg-blue-500'
+                                    }`} />
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm font-semibold text-slate-200 truncate">
+                                            FIR {acc.fir_number}
+                                        </p>
+                                        <p className="text-xs text-slate-500 truncate">
+                                            {acc.area || acc.city || 'Unknown'} • {acc.incident_date ? new Date(acc.incident_date).toLocaleDateString() : '—'}
+                                        </p>
+                                    </div>
+                                    <ChevronRight size={14} className="text-slate-600 group-hover:text-indigo-400 transition-colors flex-shrink-0" />
+                                </Link>
+                            ))
+                        ) : (
+                            <p className="text-sm text-slate-500 text-center py-8">No records yet. Upload FIRs to get started.</p>
+                        )}
+                    </div>
+                    {stats.recent_accidents && stats.recent_accidents.length > 0 && (
+                        <Link href="/accidents" className="block text-center text-xs text-indigo-400 hover:text-indigo-300 mt-4 font-medium">
+                            View All Accidents →
+                        </Link>
+                    )}
                 </div>
             </div>
 
@@ -246,23 +366,29 @@ export default function Dashboard() {
 }
 
 // Stats Card Component
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function StatCard({ label, value, icon, trend, color, trendColor }: any) {
+function StatCard({ label, value, icon, trend, color, trendColor }: { 
+    label: string; 
+    value: string | number; 
+    icon: React.ReactNode; 
+    trend?: string; 
+    color?: string; 
+    trendColor?: string; 
+}) {
     return (
-        <div className="bg-slate-900/50 backdrop-blur-md p-6 rounded-2xl border border-slate-800 shadow-xl hover:border-slate-700 transition-colors">
-            <div className="flex items-start justify-between mb-4">
+        <div className="bg-slate-900/50 backdrop-blur-md p-5 rounded-2xl border border-slate-800 shadow-xl hover:border-slate-700 transition-colors">
+            <div className="flex items-start justify-between mb-3">
                 <div>
-                    <p className="text-sm font-medium text-slate-400">{label}</p>
-                    <h3 className={`text-3xl font-bold mt-1 ${color || 'text-white'}`}>{value}</h3>
+                    <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">{label}</p>
+                    <h3 className={`text-2xl font-bold mt-1 ${color || 'text-white'}`}>{value}</h3>
                 </div>
-                <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700/50">
+                <div className="p-2.5 bg-slate-800/50 rounded-xl border border-slate-700/50">
                     {icon}
                 </div>
             </div>
             {trend && (
                 <div className="flex items-center gap-1">
-                    <TrendingUp size={14} className={trendColor || "text-emerald-400"} />
-                    <span className={`text-xs font-medium ${trendColor || "text-emerald-400"}`}>{trend}</span>
+                    <TrendingUp size={12} className={trendColor || "text-emerald-400"} />
+                    <span className={`text-[11px] font-medium ${trendColor || "text-emerald-400"}`}>{trend}</span>
                 </div>
             )}
         </div>
