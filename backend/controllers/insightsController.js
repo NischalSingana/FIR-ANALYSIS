@@ -121,18 +121,18 @@ async function aggregateAccidentStats() {
     fatalityResult,
     totalResult,
     accidentDataResult,
+    monthlyResult
   ] = await Promise.all([
-    // Most common cause
+    // Cause Distribution
     db.query(`
-      SELECT cause, COUNT(*) as count
+      SELECT cause, COUNT(*)::int as count
       FROM accidents
       WHERE cause IS NOT NULL AND cause != 'Under Investigation'
       GROUP BY cause
       ORDER BY count DESC
-      LIMIT 1
     `),
 
-    // High risk age group
+    // Age Group Distribution
     db.query(`
       SELECT
         CASE
@@ -143,54 +143,49 @@ async function aggregateAccidentStats() {
           WHEN age > 50 THEN '50+'
           ELSE 'Unknown'
         END as age_group,
-        COUNT(*) as count
+        COUNT(*)::int as count
       FROM victims
       WHERE age IS NOT NULL
       GROUP BY age_group
       ORDER BY count DESC
-      LIMIT 1
     `),
 
-    // Peak accident time
+    // Time of Day Distribution
     db.query(`
       SELECT
         CASE
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 0 AND 2 THEN '00:00-03:00'
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 3 AND 5 THEN '03:00-06:00'
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 6 AND 8 THEN '06:00-09:00'
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 9 AND 11 THEN '09:00-12:00'
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 12 AND 14 THEN '12:00-15:00'
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 15 AND 17 THEN '15:00-18:00'
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 18 AND 20 THEN '18:00-21:00'
-          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 21 AND 23 THEN '21:00-00:00'
+          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 0 AND 3 THEN 'Late Night (00-04)'
+          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 4 AND 7 THEN 'Early Morning (04-08)'
+          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 8 AND 11 THEN 'Morning Peak (08-12)'
+          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 12 AND 15 THEN 'Afternoon (12-16)'
+          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 16 AND 19 THEN 'Evening Peak (16-20)'
+          WHEN EXTRACT(HOUR FROM incident_date) BETWEEN 20 AND 23 THEN 'Night (20-00)'
           ELSE 'Unknown'
         END as time_slot,
-        COUNT(*) as count
+        COUNT(*)::int as count
       FROM accidents
       WHERE incident_date IS NOT NULL
       GROUP BY time_slot
       ORDER BY count DESC
-      LIMIT 1
     `),
 
-    // Hotspot location
+    // Hotspot Locations (Top 5)
     db.query(`
-      SELECT area, COUNT(*) as count
+      SELECT area, COUNT(*)::int as count
       FROM locations
       WHERE area IS NOT NULL
       GROUP BY area
       ORDER BY count DESC
-      LIMIT 1
+      LIMIT 10
     `),
 
-    // Most risky vehicle
+    // Vehicle Types
     db.query(`
-      SELECT vehicle_type, COUNT(*) as count
+      SELECT vehicle_type, COUNT(*)::int as count
       FROM vehicles
       WHERE vehicle_type IS NOT NULL AND vehicle_type != 'Unknown'
       GROUP BY vehicle_type
       ORDER BY count DESC
-      LIMIT 1
     `),
 
     // Fatality percentage
@@ -204,7 +199,7 @@ async function aggregateAccidentStats() {
     `),
 
     // Total accidents
-    db.query('SELECT COUNT(*) as total FROM accidents'),
+    db.query('SELECT COUNT(*)::int as total FROM accidents'),
 
     // Summaries for LLM context
     db.query(`
@@ -213,26 +208,46 @@ async function aggregateAccidentStats() {
       FROM accidents
       ORDER BY incident_date DESC
       LIMIT 50
+    `),
+
+    // Monthly Trend
+    db.query(`
+        SELECT TO_CHAR(incident_date, 'Mon-YYYY') as month, COUNT(*)::int as count
+        FROM accidents 
+        WHERE incident_date IS NOT NULL 
+        GROUP BY month, DATE_TRUNC('month', incident_date)
+        ORDER BY DATE_TRUNC('month', incident_date) DESC
+        LIMIT 12
     `)
   ]);
 
-  const accidents = totalResult.rows; 
-  // Wait, the destructuring order above needs to match.
-  // I need to adjust the destructuring in the Promise.all
-  
   const summariesLines = (accidentDataResult.rows || []).map(a => 
       `- FIR ${a.fir_number} (${new Date(a.incident_date).toLocaleDateString()}): ${a.severity} accident at ${a.location || 'Unknown'}. Cause: ${a.cause || 'Unknown'}`
   ).join('\n');
 
+  // Helper to get top item safely
+  const getTop = (res) => res.rows[0] ? res.rows[0] : null;
+
   return {
     total_accidents: parseInt(totalResult.rows[0]?.total) || 0,
-    most_common_cause: causeResult.rows[0]?.cause || 'Unknown',
-    high_risk_age_group: ageResult.rows[0]?.age_group || 'Unknown',
-    peak_time: timeResult.rows[0]?.time_slot || 'Unknown',
-    hotspot_location: locationResult.rows[0]?.area || 'Unknown',
-    most_risky_vehicle: vehicleResult.rows[0]?.vehicle_type || 'Unknown',
+    
+    // Top-level stats (Backward Compatibility)
+    most_common_cause: getTop(causeResult)?.cause || 'Unknown',
+    high_risk_age_group: getTop(ageResult)?.age_group || 'Unknown',
+    peak_time: getTop(timeResult)?.time_slot || 'Unknown',
+    hotspot_location: getTop(locationResult)?.area || 'Unknown',
+    most_risky_vehicle: getTop(vehicleResult)?.vehicle_type || 'Unknown',
     fatality_percentage: parseFloat(fatalityResult.rows[0]?.fatality_pct) || 0,
-    accident_summaries: summariesLines // Add this
+
+    // Deep Dive Distributions
+    cause_distribution: causeResult.rows,
+    age_distribution: ageResult.rows,
+    time_distribution: timeResult.rows,
+    location_distribution: locationResult.rows,
+    vehicle_distribution: vehicleResult.rows,
+    monthly_trend: monthlyResult.rows,
+
+    accident_summaries: summariesLines
   };
 }
 

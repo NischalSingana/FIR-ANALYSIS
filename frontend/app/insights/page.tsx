@@ -15,6 +15,11 @@ interface AnalysisData {
     key_insights: string[];
     policy_recommendations: string[];
     public_awareness_suggestions: string[];
+    // Deep Dive Data
+    age_distribution: { age_group: string; count: number }[];
+    time_distribution: { time_slot: string; count: number }[];
+    cause_distribution: { cause: string; count: number }[];
+    vehicle_distribution: { vehicle_type: string; count: number }[];
 }
 
 export default function InsightsPage() {
@@ -29,7 +34,6 @@ export default function InsightsPage() {
             const res = await fetch(`${API_BASE_URL}/insights`);
             const result = await res.json();
             if (result.success) {
-                // Flatten the response if it's nested
                 setData({
                     ...result.input_stats,
                     summary: result.summary,
@@ -83,7 +87,7 @@ export default function InsightsPage() {
     }
 
     return (
-        <div className="space-y-8">
+        <div className="space-y-8 pb-12">
             {/* Header */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                     <div>
@@ -110,6 +114,34 @@ export default function InsightsPage() {
                     <StatCard label="High Risk Location" value={data?.hotspot_location} sub="priority area" color="red" />
                     <StatCard label="Primary Cause" value={data?.most_common_cause} sub="leading factor" color="orange" />
                     <StatCard label="Fatality Rate" value={`${data?.fatality_percentage}%`} sub="severity index" color="purple" />
+                </div>
+
+                {/* Deep Dive Analytics Charts */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {data?.age_distribution && (
+                        <SimpleBarChart 
+                            title="Demographics (Age Impact)" 
+                            data={data.age_distribution} 
+                            labelKey="age_group" 
+                            color="cyan"
+                        />
+                    )}
+                    {data?.time_distribution && (
+                        <SimpleBarChart 
+                            title="Temporal Analysis (Time)" 
+                            data={data.time_distribution} 
+                            labelKey="time_slot" 
+                            color="purple"
+                        />
+                    )}
+                    {data?.cause_distribution && (
+                        <SimpleBarChart 
+                            title="Root Cause Analysis" 
+                            data={data.cause_distribution} 
+                            labelKey="cause" 
+                            color="rose"
+                        />
+                    )}
                 </div>
 
                 {/* AI Analysis Sections */}
@@ -204,6 +236,42 @@ function StatCard({ label, value, sub, color }: StatCardProps) {
             <p className="text-slate-400 text-xs uppercase font-bold tracking-wider mb-2">{label}</p>
             <p className={`text-3xl font-bold ${colors[color].split(' ')[0]}`}>{value ?? 'N/A'}</p>
             <p className="text-slate-500 text-xs mt-2 font-medium">{sub}</p>
+        </div>
+    );
+}
+
+// Simple CSS Bar Chart Component
+function SimpleBarChart({ title, data, labelKey, color }: { title: string, data: { [key: string]: string | number; count: number }[], labelKey: string, color: 'cyan' | 'rose' | 'purple' }) {
+    if (!data || data.length === 0) return null;
+
+    const maxCount = Math.max(...data.map(d => d.count));
+    
+    const colors = {
+        cyan: 'bg-cyan-500',
+        rose: 'bg-rose-500',
+        purple: 'bg-purple-500'
+    };
+
+    return (
+        <div className="glass p-6 rounded-2xl">
+             <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">{title}</h3>
+             <div className="space-y-3">
+                 {data.map((item, index) => {
+                     const percentage = maxCount > 0 ? (item.count / maxCount) * 100 : 0;
+                     return (
+                         <div key={index} className="flex items-center gap-3 text-xs">
+                             <div className="w-24 text-slate-400 truncate text-right font-medium" title={String(item[labelKey])}>{item[labelKey]}</div>
+                             <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+                                 <div 
+                                    className={`h-full rounded-full transition-all duration-1000 ${colors[color]}`} 
+                                    style={{ width: `${percentage}%` }}
+                                 />
+                             </div>
+                             <div className="w-8 text-white font-bold">{item.count}</div>
+                         </div>
+                     );
+                 })}
+             </div>
         </div>
     );
 }
