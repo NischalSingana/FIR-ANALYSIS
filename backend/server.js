@@ -24,8 +24,8 @@ console.log('📦 Database initialized via db.js');
 
 // Error Handling
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).send("Something broke!");
+  console.error('❌ Unhandled Error:', err.stack);
+  res.status(500).json({ error: err.message || 'Internal server error', details: err.stack });
 });
 
 app.listen(PORT, () => {

@@ -11,6 +11,9 @@ RUN npm install
 # Copy application code
 COPY . .
 
+# Create uploads directory
+RUN mkdir -p uploads
+
 # Expose backend port
 EXPOSE 5001
 
