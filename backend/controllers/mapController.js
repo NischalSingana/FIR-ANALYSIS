@@ -97,9 +97,9 @@ exports.getHeatmapData = async (req, res) => {
 
 // ========================================================================
 // POST /api/map/geocode — Geocode address & update location in DB
-// Uses Nominatim (free, no API key needed)
 // ========================================================================
 exports.geocodeAndStore = async (req, res) => {
+  const { geocodeAddress } = require('../services/geocoder');
   try {
     const { accident_id, address } = req.body;
 
@@ -122,39 +122,21 @@ exports.geocodeAndStore = async (req, res) => {
       });
     }
 
-    // Geocode using Nominatim (free, 1 request/sec limit)
-    const query = `${address}, Vijayawada, Andhra Pradesh, India`;
-    console.log(`🗺️  Geocoding: "${query}"`);
+    const result = await geocodeAddress(address);
 
-    const geoResponse = await axios.get('https://nominatim.openstreetmap.org/search', {
-      params: {
-        q: query,
-        format: 'json',
-        limit: 1,
-        countrycodes: 'in',
-      },
-      headers: {
-        'User-Agent': 'FIR-Analysis-System/1.0',
-      },
-      timeout: 10000,
-    });
-
-    if (!geoResponse.data || geoResponse.data.length === 0) {
+    if (!result) {
       return res.status(404).json({ error: 'Could not geocode this address' });
     }
-
-    const lat = parseFloat(geoResponse.data[0].lat);
-    const lng = parseFloat(geoResponse.data[0].lon);
 
     // Store permanently
     await db.query(
       'UPDATE locations SET latitude = $1, longitude = $2 WHERE accident_id = $3',
-      [lat, lng, accident_id]
+      [result.lat, result.lng, accident_id]
     );
 
-    console.log(`✅ Geocoded & stored: ${address} → [${lat}, ${lng}]`);
+    console.log(`✅ Geocoded & stored: ${address} → [${result.lat}, ${result.lng}]`);
 
-    res.json({ success: true, lat, lng, display_name: geoResponse.data[0].display_name });
+    res.json({ success: true, lat: result.lat, lng: result.lng, display_name: result.display_name });
   } catch (err) {
     console.error('❌ geocodeAndStore error:', err.message);
     res.status(500).json({ error: err.message });
@@ -165,6 +147,7 @@ exports.geocodeAndStore = async (req, res) => {
 // POST /api/map/geocode-all — Batch geocode all locations missing lat/lng
 // ========================================================================
 exports.geocodeAll = async (req, res) => {
+  const { geocodeAddress } = require('../services/geocoder');
   try {
     const missing = await db.query(`
       SELECT l.id, l.accident_id, l.address, l.area, l.city
@@ -179,35 +162,28 @@ exports.geocodeAll = async (req, res) => {
     let failed = 0;
 
     for (const loc of missing.rows) {
-      const query = `${loc.area || loc.address || ''}, ${loc.city || 'Vijayawada'}, Andhra Pradesh, India`;
+      const fullAddress = [loc.address, loc.area, loc.city].filter(Boolean).join(', ');
 
       try {
-        const geoResponse = await axios.get('https://nominatim.openstreetmap.org/search', {
-          params: { q: query, format: 'json', limit: 1, countrycodes: 'in' },
-          headers: { 'User-Agent': 'FIR-Analysis-System/1.0' },
-          timeout: 10000,
-        });
+        const result = await geocodeAddress(fullAddress);
 
-        if (geoResponse.data && geoResponse.data.length > 0) {
-          const lat = parseFloat(geoResponse.data[0].lat);
-          const lng = parseFloat(geoResponse.data[0].lon);
-
+        if (result) {
           await db.query(
             'UPDATE locations SET latitude = $1, longitude = $2 WHERE id = $3',
-            [lat, lng, loc.id]
+            [result.lat, result.lng, loc.id]
           );
           geocoded++;
-          console.log(`   ✅ ${query} → [${lat}, ${lng}]`);
+          console.log(`   ✅ ${fullAddress} → [${result.lat}, ${result.lng}]`);
         } else {
           failed++;
-          console.log(`   ❌ No results for: ${query}`);
+          console.log(`   ❌ No results for: ${fullAddress}`);
         }
 
         // Respect Nominatim rate limit: 1 req/sec
         await new Promise(r => setTimeout(r, 1100));
       } catch (geoErr) {
         failed++;
-        console.error(`   ❌ Failed: ${query} — ${geoErr.message}`);
+        console.error(`   ❌ Failed: ${fullAddress} — ${geoErr.message}`);
       }
     }
 
@@ -222,3 +198,4 @@ exports.geocodeAll = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
+
