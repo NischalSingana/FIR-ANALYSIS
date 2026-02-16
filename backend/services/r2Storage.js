@@ -96,4 +96,27 @@ async function deleteFromR2(key) {
   }
 }
 
-module.exports = { uploadToR2, deleteFromR2 };
+/**
+ * Get a readable stream for a file from R2
+ * @param {string} key - R2 object key
+ * @returns {Promise<ReadableStream>}
+ */
+async function getFileStream(key) {
+  const client = getR2Client();
+  if (!client || !key) return null;
+
+  try {
+    const command = new GetObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+    });
+
+    const response = await client.send(command);
+    return response.Body; // Retrieve the readable stream
+  } catch (err) {
+    console.error('❌ R2 download error:', err.message);
+    return null;
+  }
+}
+
+module.exports = { uploadToR2, deleteFromR2, getFileStream };

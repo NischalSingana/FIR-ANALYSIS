@@ -269,7 +269,9 @@ def ocr_page_with_vision(page) -> str:
 
         # Send to Google Vision API
         image = vision.Image(content=img_bytes)
-        response = vision_client.text_detection(image=image)
+        # Add language hints for English and Telugu
+        image_context = vision.ImageContext(language_hints=["en", "te"])
+        response = vision_client.text_detection(image=image, image_context=image_context)
 
         if response.error.message:
             print(f"   ❌ Vision API error: {response.error.message}")
