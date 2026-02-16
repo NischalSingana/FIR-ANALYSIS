@@ -9,17 +9,18 @@ import {
   FileText, 
   ShieldAlert, 
   Menu,
-  X
+  X,
+  TrendingUp
 } from "lucide-react";
 import { useState } from "react";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard", icon: BarChart2 },
   { label: "Strategic Insights", href: "/insights", icon: ShieldAlert },
-  { label: "Accidents", href: "/accidents", icon: FileText }, // Need to implement this page if not exists, or just use search
+  { label: "Trends", href: "/trends", icon: TrendingUp },
+  { label: "Accidents", href: "/accidents", icon: FileText },
   { label: "Hotspots Map", href: "/hotspots", icon: Map },
   { label: "Upload FIR", href: "/upload", icon: UploadCloud },
-  // { label: "Search", href: "/search", icon: Search }, // Can combine with Accidents list
 ];
 
 export default function Sidebar() {

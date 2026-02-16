@@ -24,11 +24,13 @@ router.post('/upload', upload.single('file'), firController.uploadFIR);
 // ================ Accidents CRUD ================
 router.get('/accidents', firController.getAccidents);
 router.get('/accidents/:id', firController.getAccidentById);
+router.get('/accidents/:id/pdf', firController.downloadFIR);
 router.delete('/accidents/:id', firController.deleteAccident);
 
 // ================ Stats & Search ================
 router.get('/stats', firController.getStats);
 router.get('/search', firController.searchAccidents);
+router.get('/trends', firController.getTrends);
 
 // ================ AI Insights ================
 router.get('/insights', insightsController.getInsights);
