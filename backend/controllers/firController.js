@@ -1,14 +1,107 @@
 /**
  * FIR Controller — Upload, Store, and Retrieve Accident Data
  * ===========================================================
+ * Handles detailed accident reconstruction, legal analysis, and precise location mapping.
  */
 
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const db = require('../db');
-const { uploadToR2, deleteFromR2 } = require('../services/r2Storage');
+const { geocodeAddress } = require('../services/geocoder');
+const { uploadToR2, deleteFromR2, getFileStream } = require('../services/r2Storage');
+
+// ... (existing code)
+
+
+
+// ========================================================================
+// HELPERS
+// ========================================================================
 const Groq = require('groq-sdk');
+
+// ========================================================================
+// HELPER: AI Analysis
+// ========================================================================
+async function analyzeFIRText(text) {
+    const apiKey = process.env.GROQ_KEY_1 || process.env.GROQ_KEY_2 || process.env.GROQ_API_KEY;
+    if (!text || !apiKey) return null;
+
+    try {
+        console.log('🧠 Enhancing data with Llama-3 (Groq)...');
+        const groq = new Groq({ apiKey });
+        
+        const prompt = `
+            You are a Senior Traffic Safety Analyst reporting directly to the NTR Police Commissioner. 
+            Analyze the following FIR text (which may contain OCR errors and multi-lingual content like Telugu).
+            Translate any non-English text internally to extract accurate information.
+            
+            Text:
+            """
+            ${text.substring(0, 15000)}
+            """
+
+            Extract and Analyze the following in STRICT JSON format:
+
+            1. fir_number: The FIR number (e.g., "16/2026").
+            2. date_time: Incident date and time in "DD/MM/YYYY HH:MM" format.
+            3. cause: A concise technical cause.
+            4. severity: Classification based on injuries:
+               - "Fatal": Victim died (spot or hospital).
+               - "Grievous": Bone fracture, head injury, loss of limb/sight, or hospitalization > 48hrs.
+               - "Simple": Abrasions, bruises, pain, minor cuts.
+               - "Non-Injury": Only vehicle damage.
+            5. location: Object with { 
+               "address": "Full extracted address", 
+               "area": "SEARCHABLE landmark/village name (e.g. 'Chillakallu', 'Benz Circle'). Priority: 1. Village/Mandal Name, 2. Prominent Landmark.", 
+               "city": "City Name (default Vijayawada/NTR District)", 
+               "lat": 16.5, "lng": 80.6 
+            }. If the text contains GPS coordinates (e.g., 16.123, 80.123), EXTRACT THEM.
+            6. victims: List of objects { "age": int, "gender": "Male"/"Female", "injury": "detailed injury description", "name": "..." }.
+            7. vehicles: List of objects { "type": "Vehicle type", "number": "Registration number", "driver_name": "..." }.
+            8. ai_analysis: Object with the following COMPREHENSIVE structure:
+               {
+                 "accident_reconstruction": "A detailed 3-4 sentence professional reconstruction of exactly how the accident unfolded. Include vehicle movements, point of impact, and aftermath.",
+                 "contributing_factors": ["List 3-5 specific factors like 'Over-speeding above 80 km/h', 'No street lighting at curve', 'Driver fatigue (late night)', 'No helmet worn'"],
+                 "road_conditions": "Describe the road type, surface condition, and geometry (e.g., 'Two-lane National Highway, paved surface, curved section near railway bridge')",
+                 "visibility": "Light and visibility conditions (e.g., 'Daytime - clear visibility', 'Night - no street lighting', 'Dawn - poor visibility due to fog')",
+                 "weather_conditions": "Weather at time of incident (e.g., 'Clear', 'Rainy', 'Foggy', 'Unknown if not stated')",
+                 "helmet_seatbelt": "Safety gear usage status (e.g., 'Victim was NOT wearing a helmet', 'Seatbelt usage unknown', 'Rider had no protective gear')",
+                 "alcohol_drugs": "Any mention of intoxication (e.g., 'Driver suspected of drunk driving', 'No mention of alcohol', 'Breath test pending')",
+                 "speed_analysis": "Speed assessment if inferable (e.g., 'Estimated high speed based on impact severity and skid marks', 'Within speed limit')",
+                 "legal_analysis": {
+                    "applicable_sections": "List specific IPC and MV Act sections (e.g., 'IPC 304A (Death by negligence), IPC 279 (Rash driving), MV Act 184 (Dangerous driving)')",
+                    "charges_explanation": "Brief explanation of why each section applies to this specific case",
+                    "penalty_range": "Potential penalties (e.g., 'Imprisonment up to 2 years and/or fine under IPC 304A')"
+                 },
+                 "recommendations": {
+                    "engineering": "2-3 specific infrastructure improvements with location context (e.g., '1. Install reflective road markers at railway bridge curve 2. Add speed breakers 200m before the bridge 3. Install solar-powered warning signage')",
+                    "enforcement": "2-3 specific police enforcement actions (e.g., '1. Deploy mobile speed camera unit on NH-65 near Chillakallu 2. Night patrolling at identified stretch 3. Drunk driving checkpoint at Jaggaiahpet junction')",
+                    "education": "2-3 awareness campaign suggestions (e.g., '1. Helmet awareness drive targeting two-wheeler riders in Chillakallu 2. School road safety program in Jaggaiahpet mandal 3. Community meeting on NH-65 dangers')"
+                 },
+                 "emergency_response": "Assessment of emergency response (e.g., 'Victim transported to Government Hospital within 30 minutes', 'Delayed response due to remote location')",
+                 "blackspot_prediction": "High/Medium/Low probability with detailed reasoning (e.g., 'HIGH - NH-65 curve near railway bridge has poor lighting, no barriers, and high truck traffic')",
+                 "risk_score": 7,
+                 "similar_case_pattern": "Brief note on whether this fits a known accident pattern (e.g., 'Matches a pattern of late-night NH accidents involving two-wheelers and heavy vehicles')"
+               }
+
+            Return ONLY the generated JSON. Do not include markdown formatting.
+        `;
+
+        const chatCompletion = await groq.chat.completions.create({
+            messages: [{ role: 'user', content: prompt }],
+            model: 'llama-3.3-70b-versatile',
+            temperature: 0.1,
+            response_format: { type: 'json_object' }
+        });
+
+        return JSON.parse(chatCompletion.choices[0].message.content);
+
+    } catch (llmErr) {
+        console.error('⚠️ Llama-3 Enhancement failed:', llmErr.message);
+        return null;
+    }
+}
 
 // ========================================================================
 // POST /api/upload — Process FIR and save to database
@@ -40,53 +133,17 @@ exports.uploadFIR = async (req, res) => {
         console.log(`✅ AI extracted (Basic): FIR#${data.fir_number}, Severity: ${data.severity}`);
 
         // Step 1.5: Enhance with Llama-3 (Groq) if raw_text is available
-        const apiKey = process.env.GROQ_KEY_1 || process.env.GROQ_KEY_2 || process.env.GROQ_API_KEY;
-        if (data.raw_text && apiKey) {
-            try {
-                console.log('🧠 Enhancing data with Llama-3 (Groq)...');
-                const groq = new Groq({ apiKey });
-                
-                const prompt = `
-                    You are an expert legal data analyst. Analyze the following FIR text (which may contain OCR errors) and extract structured accident data in STRICT JSON format.
-                    
-                    Text:
-                    """
-                    ${data.raw_text.substring(0, 15000)}
-                    """
+        const enhancedData = await analyzeFIRText(data.raw_text);
+        
+        if (enhancedData) {
+             // Merge enhanced data (prefer LLM)
+             data = { ...data, ...enhancedData };
+             // Ensure victims/vehicles are arrays
+             data.victims = Array.isArray(enhancedData.victims) ? enhancedData.victims : data.victims;
+             data.vehicles = Array.isArray(enhancedData.vehicles) ? enhancedData.vehicles : data.vehicles;
+             data.confidence_score = 0.95; // LLM is usually accurate
 
-                    Extract the following:
-                    1. fir_number: The FIR number (e.g., "16/2026").
-                    2. date_time: Incident date and time in "DD/MM/YYYY HH:MM" format.
-                    3. cause: Detailed reason for the accident (e.g., "Rash and negligent driving", "Drunk driving").
-                    4. severity: "Fatal", "Grievous", "Simple", or "Unknown".
-                    5. location: Object with { "address": "...", "area": "...", "city": "Vijayawada", "lat": 16.5, "lng": 80.6 }. Estimate lat/lng if possible, else use default Vijayawada (16.5062, 80.6480).
-                    6. victims: List of objects { "age": int, "gender": "Male"/"Female", "injury": "...", "name": "..." }.
-                    8. ai_analysis: Object with { "contributing_factors": ["..."], "preventative_measure": "...", "severity_justification": "..." }.
-
-                    Return ONLY the JSON object. Do not include markdown formatting.
-                `;
-
-                const chatCompletion = await groq.chat.completions.create({
-                    messages: [{ role: 'user', content: prompt }],
-                    model: 'llama-3.3-70b-versatile',
-                    temperature: 0.1,
-                    response_format: { type: 'json_object' }
-                });
-
-                const enhancedData = JSON.parse(chatCompletion.choices[0].message.content);
-                
-                // Merge enhanced data (prefer LLM)
-                data = { ...data, ...enhancedData };
-                // Ensure victims/vehicles are arrays
-                data.victims = Array.isArray(enhancedData.victims) ? enhancedData.victims : data.victims;
-                data.vehicles = Array.isArray(enhancedData.vehicles) ? enhancedData.vehicles : data.vehicles;
-                data.confidence_score = 0.95; // LLM is usually accurate
-
-                console.log(`✨ Llama-3 Enhanced: FIR#${data.fir_number}, Severity: ${data.severity}, Victims: ${data.victims.length}`);
-
-            } catch (llmErr) {
-               console.error('⚠️ Llama-3 Enhancement failed:', llmErr.message);
-            }
+             console.log(`✨ Llama-3 Enhanced: FIR#${data.fir_number}, Severity: ${data.severity}, Victims: ${data.victims.length}`);
         }
 
         // Step 2: Upload PDF to Cloudflare R2
@@ -119,8 +176,8 @@ exports.uploadFIR = async (req, res) => {
                 // Insert accident
                 const accResult = await client.query(`
                     INSERT INTO accidents 
-                        (fir_number, incident_date, cause, severity, pdf_url, status, confidence_score, ai_analysis)
-                    VALUES ($1, $2, $3, $4, $5, 'Processed', $6, $7)
+                        (fir_number, incident_date, cause, severity, pdf_url, status, confidence_score, ai_analysis, raw_text)
+                    VALUES ($1, $2, $3, $4, $5, 'Processed', $6, $7, $8)
                     RETURNING id
                 `, [
                     data.fir_number,
@@ -129,7 +186,8 @@ exports.uploadFIR = async (req, res) => {
                     data.severity,
                     pdfUrl,
                     data.confidence_score,
-                    data.ai_analysis || null
+                    data.ai_analysis || null,
+                    data.raw_text || null
                 ]);
                 accidentId = accResult.rows[0].id;
 
@@ -247,10 +305,67 @@ exports.getAccidentById = async (req, res) => {
             return res.status(404).json({ error: 'Accident not found' });
         }
 
+        let accidentData = accident.rows[0];
+
+        // CHECK: If AI Analysis is missing but raw_text exists, perform analysis now (Lazy Loading)
+        if ((!accidentData.ai_analysis || Object.keys(accidentData.ai_analysis).length === 0) && accidentData.raw_text) {
+             console.log(`🔄 Performing lazy AI analysis for Accident #${id}`);
+             const enhancedData = await analyzeFIRText(accidentData.raw_text);
+
+             if (enhancedData && enhancedData.ai_analysis) {
+                 // Update Database
+                 await db.query(`
+                    UPDATE accidents 
+                    SET ai_analysis = $1, cause = COALESCE(cause, $2), severity = COALESCE(severity, $3)
+                    WHERE id = $4
+                 `, [
+                    enhancedData.ai_analysis, 
+                    enhancedData.cause, // fallback update if null
+                    enhancedData.severity, // fallback update if null
+                    id
+                 ]);
+
+                 // Update local object
+                 accidentData.ai_analysis = enhancedData.ai_analysis;
+                 if (!accidentData.cause) accidentData.cause = enhancedData.cause;
+                 if (!accidentData.severity) accidentData.severity = enhancedData.severity;
+                 
+                 console.log(`✅ Lazy analysis complete & saved for Accident #${id}`);
+             }
+        }
+
+        // CHECK: If location is missing lat/lng (or default Vijayawada), try to geocode
+        if (location.rows[0]) {
+             const loc = location.rows[0];
+             // Default Vijayawada is 16.5062, 80.6480. We check for that OR null.
+             // Using simple epsilon/string match or just null check if we trust the geocoder wasn't run.
+             if (!loc.latitude || parseFloat(loc.latitude) === 16.5062) {
+                 // Try area first (often cleaner), then fallback to full address
+                 let addressStr = loc.area ? `${loc.area}, ${loc.city || 'Vijayawada'}` : loc.address;
+                 
+                 // Clean up common noise words that confuse geocoders
+                 addressStr = addressStr.replace(/^(near|opposite|opp\.|beside|behind|in front of|towards)\s+/i, '');
+                 
+                 if (!addressStr || addressStr.length < 5) addressStr = loc.city || 'Vijayawada';
+                 
+                 console.log(`📍 Geocoding query: "${addressStr}"`);
+                 const geo = await geocodeAddress(addressStr);
+                 
+                 if (geo) {
+                     await db.query(`UPDATE locations SET latitude=$1, longitude=$2 WHERE id=$3`, [geo.lat, geo.lng, loc.id]);
+                     loc.latitude = geo.lat;
+                     loc.longitude = geo.lng;
+                     console.log(`✅ Location updated: ${geo.lat}, ${geo.lng}`);
+                 } else {
+                     console.log(`❌ Geocoding failed for: "${addressStr}"`);
+                 }
+             }
+        }
+
         res.json({
             success: true,
             data: {
-                ...accident.rows[0],
+                ...accidentData,
                 location: location.rows[0] || null,
                 victims: victims.rows,
                 vehicles: vehicles.rows,
@@ -258,6 +373,79 @@ exports.getAccidentById = async (req, res) => {
         });
     } catch (err) {
         console.error('❌ getAccidentById error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+};
+
+// ========================================================================
+// GET /api/accidents/:id/pdf — Download/View Original FIR
+// ========================================================================
+
+exports.downloadFIR = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const result = await db.query('SELECT pdf_url, fir_number FROM accidents WHERE id = $1', [id]);
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'Accident not found' });
+        }
+
+        const { pdf_url, fir_number } = result.rows[0];
+        if (!pdf_url) {
+            return res.status(404).json({ error: 'No PDF attached to this record' });
+        }
+
+        // Check if it's an R2 URL
+        if (pdf_url.includes('r2.cloudflarestorage.com') || (process.env.R2_PUBLIC_URL && pdf_url.includes(process.env.R2_PUBLIC_URL))) {
+            // Extract Key: .../fir-pdfs/filename.pdf
+            const parts = pdf_url.split('/fir-pdfs/');
+            let key = null;
+            if (parts.length > 1) {
+                // Determine key based on URL structure
+                // Usually .../fir-pdfs/timestamp-name.pdf -> key is fir-pdfs/timestamp-name.pdf
+                // The split removes '.../', so we need to re-add directory prefix if needed or take part[1]
+                // Let's assume the key is `fir-pdfs/${parts[1]}`
+                key = `fir-pdfs/${parts[1]}`;
+            }
+            
+            if (key) {
+                const stream = await getFileStream(key);
+                if (stream) {
+                     res.setHeader('Content-Type', 'application/pdf');
+                     res.setHeader('Content-Disposition', `inline; filename="FIR_${fir_number}.pdf"`);
+                     
+                     // stream is a ReadableStream (Web API) or Readable (Node)? aws-sdk v3 returns Web Stream in some envs or Node Stream.
+                     // In Node.js, Body is usually an IncomingMessage (Readable).
+                     if (stream.pipe) {
+                         stream.pipe(res);
+                     } else {
+                         // Convert Web Stream to Node Stream if needed, or buffer
+                         const chunks = [];
+                         for await (const chunk of stream) {
+                             chunks.push(chunk);
+                         }
+                         const buffer = Buffer.concat(chunks);
+                         res.send(buffer);
+                     }
+                } else {
+                     // Fallback to redirect if stream fails
+                     res.redirect(pdf_url);
+                }
+            } else {
+                 return res.redirect(pdf_url); 
+            }
+        } else {
+            // Local file
+             if (fs.existsSync(pdf_url)) {
+                 res.setHeader('Content-Type', 'application/pdf');
+                 res.setHeader('Content-Disposition', `inline; filename="FIR_${fir_number}.pdf"`);
+                 fs.createReadStream(pdf_url).pipe(res);
+             } else {
+                 res.status(404).json({ error: 'Local file not found' });
+             }
+        }
+    } catch (err) {
+        console.error('❌ downloadFIR error:', err.message);
         res.status(500).json({ error: err.message });
     }
 };
@@ -275,7 +463,10 @@ exports.getStats = async (req, res) => {
             causeRes,
             ageRes,
             vehicleRes,
-            monthlyRes
+            monthlyRes,
+            confidenceRes,
+            recentRes,
+            victimCountRes
         ] = await Promise.all([
             db.query('SELECT COUNT(*) as total FROM accidents'),
             db.query('SELECT severity, COUNT(*)::int as count FROM accidents GROUP BY severity ORDER BY count DESC'),
@@ -309,21 +500,48 @@ exports.getStats = async (req, res) => {
                 GROUP BY vehicle_type ORDER BY count DESC
             `),
             db.query(`
-                SELECT TO_CHAR(created_at, 'YYYY-MM') as month, COUNT(*)::int as count
-                FROM accidents
+                SELECT TO_CHAR(incident_date, 'YYYY-MM') as month, COUNT(*)::int as count
+                FROM accidents WHERE incident_date IS NOT NULL
                 GROUP BY month ORDER BY month
-            `)
+            `),
+            // Average confidence score
+            db.query('SELECT ROUND(AVG(confidence_score)::numeric, 2) as avg_confidence FROM accidents WHERE confidence_score > 0'),
+            // Recent 5 accidents
+            db.query(`
+                SELECT a.id, a.fir_number, a.severity, a.cause, a.incident_date, a.created_at,
+                       l.area, l.city
+                FROM accidents a 
+                LEFT JOIN locations l ON l.accident_id = a.id
+                ORDER BY a.created_at DESC LIMIT 5
+            `),
+            // Total victims count
+            db.query('SELECT COUNT(*)::int as total FROM victims')
         ]);
+
+        // Compute most dangerous hour
+        const peakHour = timeRes.rows.length > 0 
+            ? timeRes.rows.reduce((max, row) => row.count > max.count ? row : max, timeRes.rows[0])
+            : null;
+
+        // Compute fatality rate
+        const totalAccidents = parseInt(totalRes.rows[0]?.total) || 0;
+        const fatalCount = severityRes.rows.find(s => s.severity === 'Fatal')?.count || 0;
+        const fatalityRate = totalAccidents > 0 ? ((fatalCount / totalAccidents) * 100).toFixed(1) : '0';
 
         res.json({
             success: true,
-            total_accidents: parseInt(totalRes.rows[0]?.total) || 0,
+            total_accidents: totalAccidents,
             severity: severityRes.rows,
             time_analysis: timeRes.rows,
             top_causes: causeRes.rows,
             age_distribution: ageRes.rows,
             vehicle_types: vehicleRes.rows,
             monthly_trend: monthlyRes.rows,
+            avg_confidence: parseFloat(confidenceRes.rows[0]?.avg_confidence) || 0,
+            recent_accidents: recentRes.rows,
+            total_victims: victimCountRes.rows[0]?.total || 0,
+            fatality_rate: parseFloat(fatalityRate),
+            peak_hour: peakHour ? { hour: peakHour.hour, count: peakHour.count } : null,
         });
     } catch (err) {
         console.error('❌ getStats error:', err.message);
@@ -336,6 +554,11 @@ exports.getStats = async (req, res) => {
             age_distribution: [],
             vehicle_types: [],
             monthly_trend: [],
+            avg_confidence: 0,
+            recent_accidents: [],
+            total_victims: 0,
+            fatality_rate: 0,
+            peak_hour: null,
         });
     }
 };
@@ -424,6 +647,64 @@ exports.searchAccidents = async (req, res) => {
         res.json({ success: true, count: result.rows.length, query: q, data: result.rows });
     } catch (err) {
         console.error('❌ searchAccidents error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+};
+
+// ========================================================================
+// GET /api/trends — Trend analysis data
+// ========================================================================
+
+exports.getTrends = async (req, res) => {
+    try {
+        const [monthlyRes, dayOfWeekRes, severityMonthlyRes] = await Promise.all([
+            // Monthly accidents
+            db.query(`
+                SELECT TO_CHAR(incident_date, 'YYYY-MM') as month, 
+                       TO_CHAR(incident_date, 'Mon YYYY') as label,
+                       COUNT(*)::int as count
+                FROM accidents WHERE incident_date IS NOT NULL
+                GROUP BY month, label ORDER BY month
+            `),
+            // Day of week distribution
+            db.query(`
+                SELECT EXTRACT(DOW FROM incident_date)::int as day_num,
+                       TO_CHAR(incident_date, 'Day') as day_name,
+                       COUNT(*)::int as count
+                FROM accidents WHERE incident_date IS NOT NULL
+                GROUP BY day_num, day_name ORDER BY day_num
+            `),
+            // Monthly severity breakdown
+            db.query(`
+                SELECT TO_CHAR(incident_date, 'YYYY-MM') as month,
+                       TO_CHAR(incident_date, 'Mon YYYY') as label,
+                       severity,
+                       COUNT(*)::int as count
+                FROM accidents WHERE incident_date IS NOT NULL AND severity IS NOT NULL
+                GROUP BY month, label, severity ORDER BY month
+            `)
+        ]);
+
+        // Process severity monthly data into stacked format
+        const severityByMonth = {};
+        severityMonthlyRes.rows.forEach((row) => {
+            if (!severityByMonth[row.month]) {
+                severityByMonth[row.month] = { month: row.month, label: row.label.trim(), Fatal: 0, Grievous: 0, Simple: 0, 'Non-Injury': 0 };
+            }
+            const key = row.severity;
+            if (key in severityByMonth[row.month]) {
+                severityByMonth[row.month][key] = row.count;
+            }
+        });
+
+        res.json({
+            success: true,
+            monthly: monthlyRes.rows.map((r) => ({ name: r.label.trim(), count: r.count })),
+            day_of_week: dayOfWeekRes.rows.map((r) => ({ name: r.day_name.trim(), count: r.count })),
+            severity_monthly: Object.values(severityByMonth),
+        });
+    } catch (err) {
+        console.error('❌ getTrends error:', err.message);
         res.status(500).json({ error: err.message });
     }
 };

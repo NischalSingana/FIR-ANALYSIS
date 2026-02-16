@@ -14,7 +14,7 @@ import {
     Shield, 
     CheckCircle 
 } from 'lucide-react';
-import { API_BASE_URL, BASE_URL } from "@/lib/api";
+import { API_BASE_URL } from "@/lib/api";
 
 const MiniMap = dynamic(() => import("@/components/MiniMap"), { 
     ssr: false,
@@ -55,7 +55,29 @@ interface AccidentDetail {
         driver_name: string;
     }[];
     ai_analysis?: {
+        accident_reconstruction?: string;
         contributing_factors?: string[];
+        road_conditions?: string;
+        visibility?: string;
+        weather_conditions?: string;
+        helmet_seatbelt?: string;
+        alcohol_drugs?: string;
+        speed_analysis?: string;
+        legal_analysis?: string | {
+            applicable_sections?: string;
+            charges_explanation?: string;
+            penalty_range?: string;
+        };
+        recommendations?: {
+            engineering?: string;
+            enforcement?: string;
+            education?: string;
+        };
+        emergency_response?: string;
+        blackspot_prediction?: string;
+        risk_score?: number;
+        similar_case_pattern?: string;
+        // Legacy fields
         preventative_measure?: string;
         severity_justification?: string;
     };
@@ -109,12 +131,18 @@ export default function AccidentDetailPage() {
     const severityConfigs: Record<string, string> = {
         'Fatal': 'bg-red-500/10 text-red-400 border-red-500/30 shadow-[0_0_15px_rgba(239,68,68,0.2)]',
         'Grievous': 'bg-amber-500/10 text-amber-400 border-amber-500/30',
+        'Simple': 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+        'Non-Injury': 'bg-green-500/10 text-green-400 border-green-500/30',
         'Non-Fatal': 'bg-blue-500/10 text-blue-400 border-blue-500/30',
         'Unknown': 'bg-slate-500/10 text-slate-400 border-slate-500/30'
     };
 
+    const analysis = accident.ai_analysis;
+    const legalAnalysis = analysis?.legal_analysis;
+    const isStructuredLegal = legalAnalysis && typeof legalAnalysis === 'object';
+
     return (
-        <div className="max-w-6xl mx-auto space-y-8 pb-12">
+        <div className="max-w-7xl mx-auto space-y-8 pb-12">
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center gap-6">
                 <button 
@@ -130,6 +158,20 @@ export default function AccidentDetailPage() {
                            {accident.severity === 'Fatal' && <AlertTriangle size={16} />}
                            {accident.severity} Incident
                         </span>
+                        {analysis?.risk_score && (
+                            <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                                analysis.risk_score >= 7 ? 'bg-red-500/10 text-red-400 border-red-500/30' :
+                                analysis.risk_score >= 4 ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
+                                'bg-green-500/10 text-green-400 border-green-500/30'
+                            }`}>
+                                Risk Score: {analysis.risk_score}/10
+                            </span>
+                        )}
+                        {analysis?.blackspot_prediction && (
+                            <span className="px-3 py-1 bg-purple-500/10 text-purple-300 border border-purple-500/30 rounded-full text-xs font-semibold">
+                                Blackspot: {analysis.blackspot_prediction.split(' ')[0]}
+                            </span>
+                        )}
                     </div>
                     <div className="flex items-center gap-4 text-slate-400 text-sm">
                         <span className="flex items-center gap-1.5">
@@ -153,6 +195,16 @@ export default function AccidentDetailPage() {
                         </h2>
                         
                         <div className="space-y-6">
+                            {/* Accident Reconstruction - Prominent */}
+                            {analysis?.accident_reconstruction && (
+                                <div>
+                                    <h3 className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-2">What Happened</h3>
+                                    <p className="text-base text-slate-200 leading-relaxed bg-indigo-500/5 border-l-4 border-indigo-500 p-4 rounded-r-xl">
+                                        {analysis.accident_reconstruction}
+                                    </p>
+                                </div>
+                            )}
+
                             <div>
                                 <h3 className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-2">Primary Cause</h3>
                                 <p className="text-lg text-slate-200 font-medium leading-relaxed bg-slate-800/50 p-4 rounded-xl border border-slate-700/50">
@@ -240,7 +292,7 @@ export default function AccidentDetailPage() {
                     </div>
                 </div>
 
-                {/* Right Column: AI Analysis & Docs */}
+                {/* Right Column: Quick Stats & Source */}
                 <div className="space-y-8">
                     
                      {/* AI Confidence */}
@@ -262,38 +314,31 @@ export default function AccidentDetailPage() {
                         </div>
                     </div>
 
-                    {/* AI Analysis */}
-                    {accident.ai_analysis && (
-                        <div className="bg-gradient-to-b from-indigo-900/40 to-slate-900 border border-indigo-500/30 p-6 rounded-2xl shadow-lg shadow-indigo-500/5">
-                            <h2 className="text-xl font-bold mb-6 flex items-center gap-2 text-indigo-300">
-                                <Shield className="fill-indigo-500/20" size={24} /> AI Insights
-                            </h2>
-                            <div className="space-y-6 relative">
-                                {/* Vertical line connecting items */}
-                                <div className="absolute left-[11px] top-2 bottom-2 w-0.5 bg-indigo-500/20" />
-
-                                {accident.ai_analysis.severity_justification && (
-                                    <div className="relative pl-8">
-                                        <div className="absolute left-0 top-1 w-6 h-6 rounded-full bg-indigo-900 border border-indigo-500 flex items-center justify-center z-10">
-                                            <span className="w-2 h-2 rounded-full bg-indigo-400" />
-                                        </div>
-                                        <h3 className="text-sm font-bold text-indigo-200 mb-1">Severity Analysis</h3>
-                                        <p className="text-sm text-slate-300 leading-relaxed text-justify">{accident.ai_analysis.severity_justification}</p>
-                                    </div>
+                    {/* Situation Assessment - Quick Badges */}
+                    {analysis && (
+                        <div className="glass p-6 rounded-2xl">
+                            <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">Situation Assessment</h2>
+                            <div className="space-y-3">
+                                {analysis.road_conditions && (
+                                    <InfoRow icon="🛣️" label="Road" value={analysis.road_conditions} />
                                 )}
-
-                                {accident.ai_analysis.preventative_measure && (
-                                    <div className="relative pl-8">
-                                       <div className="absolute left-0 top-1 w-6 h-6 rounded-full bg-indigo-900 border border-indigo-500 flex items-center justify-center z-10">
-                                            <span className="w-2 h-2 rounded-full bg-indigo-400" />
-                                        </div>
-                                        <h3 className="text-sm font-bold text-indigo-200 mb-1">AI Recommendation</h3>
-                                        <div className="bg-indigo-500/10 p-3 rounded-lg border border-indigo-500/20">
-                                            <p className="text-sm text-indigo-100 italic">
-                                                &quot;{accident.ai_analysis.preventative_measure}&quot;
-                                            </p>
-                                        </div>
-                                    </div>
+                                {analysis.visibility && (
+                                    <InfoRow icon="👁️" label="Visibility" value={analysis.visibility} />
+                                )}
+                                {analysis.weather_conditions && (
+                                    <InfoRow icon="🌤️" label="Weather" value={analysis.weather_conditions} />
+                                )}
+                                {analysis.speed_analysis && (
+                                    <InfoRow icon="⚡" label="Speed" value={analysis.speed_analysis} />
+                                )}
+                                {analysis.helmet_seatbelt && (
+                                    <InfoRow icon="🪖" label="Safety Gear" value={analysis.helmet_seatbelt} />
+                                )}
+                                {analysis.alcohol_drugs && (
+                                    <InfoRow icon="🍺" label="Intoxication" value={analysis.alcohol_drugs} />
+                                )}
+                                {analysis.emergency_response && (
+                                    <InfoRow icon="🚑" label="Response" value={analysis.emergency_response} />
                                 )}
                             </div>
                         </div>
@@ -304,11 +349,7 @@ export default function AccidentDetailPage() {
                         <h2 className="text-lg font-bold mb-4 text-white">Source Document</h2>
                         {accident.pdf_url ? (
                             <a 
-                                href={
-                                    accident.pdf_url.startsWith('http') 
-                                    ? accident.pdf_url 
-                                    : `${BASE_URL}/uploads/${accident.pdf_url.split(/[/\\]/).pop()}`
-                                } 
+                                href={`${API_BASE_URL}/accidents/${accident.id}/pdf`} 
                                 target="_blank" 
                                 rel="noopener noreferrer"
                                 className="group flex items-center justify-center gap-3 w-full py-4 bg-slate-800 hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500/50 rounded-xl transition-all duration-300"
@@ -323,13 +364,164 @@ export default function AccidentDetailPage() {
                                 <p className="text-slate-500 text-sm">No PDF attached to this record.</p>
                             </div>
                         )}
-                        <p className="text-xs text-center text-slate-500 mt-3">
-                            This document contains the raw data extracted by OCR.
-                        </p>
                     </div>
-
                 </div>
+            </div>
+
+            {/* ============ FULL-WIDTH STRATEGIC ANALYSIS REPORT ============ */}
+            {analysis && (
+                <div className="bg-gradient-to-b from-slate-900 to-indigo-950/30 border border-slate-700 p-8 rounded-2xl shadow-xl">
+                    <h2 className="text-xl font-bold mb-8 flex items-center gap-3 text-indigo-300 tracking-wide uppercase border-b border-slate-700/50 pb-4">
+                        <Shield className="fill-indigo-500/20" size={24} /> Strategic Analysis Report
+                    </h2>
+
+                    <div className="space-y-8">
+
+                        {/* Contributing Factors */}
+                        {analysis.contributing_factors && analysis.contributing_factors.length > 0 && (
+                            <div>
+                                <h3 className="text-xs font-bold text-slate-400 uppercase mb-3">Contributing Factors</h3>
+                                <div className="flex flex-wrap gap-2">
+                                    {analysis.contributing_factors.map((factor: string, i: number) => (
+                                        <span key={i} className="px-3 py-1.5 bg-slate-800 border border-slate-600 rounded-lg text-sm text-slate-300 font-medium">
+                                            {factor}
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Legal Analysis */}
+                        {legalAnalysis && (
+                            <div>
+                                <h3 className="text-xs font-bold text-slate-400 uppercase mb-3">Legal Assessment</h3>
+                                {isStructuredLegal ? (
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        <div className="bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl">
+                                            <span className="block text-xs font-bold text-amber-400 mb-2">APPLICABLE SECTIONS</span>
+                                            <p className="text-sm text-amber-100 font-mono leading-relaxed">
+                                                {(legalAnalysis as { applicable_sections?: string }).applicable_sections}
+                                            </p>
+                                        </div>
+                                        <div className="bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl">
+                                            <span className="block text-xs font-bold text-amber-400 mb-2">WHY APPLICABLE</span>
+                                            <p className="text-sm text-amber-100 leading-relaxed">
+                                                {(legalAnalysis as { charges_explanation?: string }).charges_explanation}
+                                            </p>
+                                        </div>
+                                        <div className="bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl">
+                                            <span className="block text-xs font-bold text-amber-400 mb-2">PENALTY RANGE</span>
+                                            <p className="text-sm text-amber-100 leading-relaxed">
+                                                {(legalAnalysis as { penalty_range?: string }).penalty_range}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl">
+                                        <p className="text-sm text-amber-100 font-mono">{String(legalAnalysis)}</p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* 3E Recommendations */}
+                        {analysis.recommendations && (
+                            <div>
+                                <h3 className="text-xs font-bold text-slate-400 uppercase mb-3">Strategic Recommendations (3Es)</h3>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    {analysis.recommendations.engineering && (
+                                        <div className="bg-blue-500/5 p-5 rounded-xl border border-blue-500/20">
+                                            <span className="block text-xs font-bold text-blue-400 mb-3 flex items-center gap-2">
+                                                🔧 ENGINEERING
+                                            </span>
+                                            <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">{analysis.recommendations.engineering}</p>
+                                        </div>
+                                    )}
+                                    {analysis.recommendations.enforcement && (
+                                        <div className="bg-rose-500/5 p-5 rounded-xl border border-rose-500/20">
+                                            <span className="block text-xs font-bold text-rose-400 mb-3 flex items-center gap-2">
+                                                🚔 ENFORCEMENT
+                                            </span>
+                                            <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">{analysis.recommendations.enforcement}</p>
+                                        </div>
+                                    )}
+                                    {analysis.recommendations.education && (
+                                        <div className="bg-emerald-500/5 p-5 rounded-xl border border-emerald-500/20">
+                                            <span className="block text-xs font-bold text-emerald-400 mb-3 flex items-center gap-2">
+                                                📚 EDUCATION
+                                            </span>
+                                            <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">{analysis.recommendations.education}</p>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Bottom Row: Blackspot + Case Pattern + Risk */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-700/50">
+                            
+                            {/* Risk Score Gauge */}
+                            {analysis.risk_score !== undefined && (
+                                <div className="bg-slate-800/50 p-5 rounded-xl border border-slate-700/50 text-center">
+                                    <h4 className="text-xs font-bold text-slate-400 uppercase mb-3">Risk Score</h4>
+                                    <div className="text-5xl font-extrabold mb-2" style={{ 
+                                        color: analysis.risk_score >= 7 ? '#ef4444' : analysis.risk_score >= 4 ? '#f59e0b' : '#22c55e' 
+                                    }}>
+                                        {analysis.risk_score}<span className="text-xl text-slate-500">/10</span>
+                                    </div>
+                                    <div className="w-full bg-slate-700/50 h-2 rounded-full overflow-hidden">
+                                        <div 
+                                            className="h-full rounded-full transition-all duration-1000"
+                                            style={{ 
+                                                width: `${analysis.risk_score * 10}%`,
+                                                backgroundColor: analysis.risk_score >= 7 ? '#ef4444' : analysis.risk_score >= 4 ? '#f59e0b' : '#22c55e'
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Blackspot Prediction */}
+                            {analysis.blackspot_prediction && (
+                                <div className="bg-slate-800/50 p-5 rounded-xl border border-slate-700/50">
+                                    <h4 className="text-xs font-bold text-slate-400 uppercase mb-3">Blackspot Prediction</h4>
+                                    <p className="text-sm text-purple-300 leading-relaxed">{analysis.blackspot_prediction}</p>
+                                </div>
+                            )}
+
+                            {/* Similar Case Pattern */}
+                            {analysis.similar_case_pattern && (
+                                <div className="bg-slate-800/50 p-5 rounded-xl border border-slate-700/50">
+                                    <h4 className="text-xs font-bold text-slate-400 uppercase mb-3">Pattern Match</h4>
+                                    <p className="text-sm text-cyan-300 leading-relaxed">{analysis.similar_case_pattern}</p>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Fallback for Legacy Data */}
+                        {!analysis.recommendations && analysis.preventative_measure && (
+                             <div>
+                                 <h3 className="text-xs font-bold text-slate-400 uppercase mb-2">Recommendation</h3>
+                                 <p className="text-sm text-slate-300 italic">{analysis.preventative_measure}</p>
+                             </div>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+// Helper component for situation assessment rows
+function InfoRow({ icon, label, value }: { icon: string; label: string; value: string }) {
+    return (
+        <div className="flex items-start gap-3 p-3 bg-slate-800/40 rounded-lg border border-slate-700/30">
+            <span className="text-base flex-shrink-0 mt-0.5">{icon}</span>
+            <div className="min-w-0">
+                <span className="block text-[10px] font-bold text-slate-500 uppercase">{label}</span>
+                <span className="text-xs text-slate-300 leading-relaxed">{value}</span>
             </div>
         </div>
     );
 }
+
