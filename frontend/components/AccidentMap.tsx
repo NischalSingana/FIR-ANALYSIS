@@ -1,8 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { GoogleMap, useJsApiLoader, Circle, HeatmapLayer } from "@react-google-maps/api";
 import { API_BASE_URL } from "@/lib/api";
+import { GOOGLE_MAPS_LIBRARIES } from "@/lib/map-config";
+
+const containerStyle = {
+  width: "100%",
+  height: "500px",
+};
+
+const center = {
+  lat: 16.60,
+  lng: 80.45,
+};
 
 interface AccidentMarker {
   id: number;
@@ -35,14 +47,17 @@ const SEVERITY_COLORS: Record<string, string> = {
 
 export default function AccidentMap() {
   const router = useRouter();
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const mapRef = useRef<any>(null);
   const [mapData, setMapData] = useState<MapData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(false);
-  const [leafletLoaded, setLeafletLoaded] = useState(false);
+  const [heatmapData, setHeatmapData] = useState<google.maps.visualization.WeightedLocation[]>([]);
+
+  const { isLoaded, loadError } = useJsApiLoader({
+    id: "google-map-script",
+    googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+    libraries: GOOGLE_MAPS_LIBRARIES,
+  });
 
   // Load data
   useEffect(() => {
@@ -59,158 +74,119 @@ export default function AccidentMap() {
       });
   }, []);
 
-  // Initialize map (client-side only)
+  // Fetch heatmap data when toggled
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (showHeatmap && heatmapData.length === 0) {
+      fetch(`${API_BASE_URL}/map/heatmap`)
+        .then((res) => res.json())
+        .then((data) => {
+            if (data.data && Array.isArray(data.data)) {
+                 const points = data.data.map((point: [number, number, number]) => ({
+                    location: new google.maps.LatLng(point[0], point[1]),
+                    weight: point[2]
+                }));
+                setHeatmapData(points);
+            }
+        })
+        .catch((err) => console.error("Heatmap error:", err));
+    }
+  }, [showHeatmap, heatmapData.length]);
 
-    let isMounted = true;
+  const onMarkerClick = useCallback((id: number) => {
+    router.push(`/accidents/${id}`);
+  }, [router]);
 
-    // Dynamically import Leaflet (SSR-safe)
-    const initMap = async () => {
-      const L = (await import("leaflet")).default;
-      // @ts-expect-error - CSS import for side effects
-      await import("leaflet/dist/leaflet.css");
+  const mapOptions = useMemo(() => ({
+    styles: [
+        { elementType: "geometry", stylers: [{ color: "#242f3e" }] },
+        { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
+        { elementType: "labels.text.fill", stylers: [{ color: "#746855" }] },
+        {
+          featureType: "administrative.locality",
+          elementType: "labels.text.fill",
+          stylers: [{ color: "#d59563" }],
+        },
+        {
+          featureType: "poi",
+          elementType: "labels.text.fill",
+          stylers: [{ color: "#d59563" }],
+        },
+        {
+          featureType: "poi.park",
+          elementType: "geometry",
+          stylers: [{ color: "#263c3f" }],
+        },
+        {
+          featureType: "poi.park",
+          elementType: "labels.text.fill",
+          stylers: [{ color: "#6b9a76" }],
+        },
+        {
+          featureType: "road",
+          elementType: "geometry",
+          stylers: [{ color: "#38414e" }],
+        },
+        {
+          featureType: "road",
+          elementType: "geometry.stroke",
+          stylers: [{ color: "#212a37" }],
+        },
+        {
+          featureType: "road",
+          elementType: "labels.text.fill",
+          stylers: [{ color: "#9ca5b3" }],
+        },
+        {
+          featureType: "road.highway",
+          elementType: "geometry",
+          stylers: [{ color: "#746855" }],
+        },
+        {
+          featureType: "road.highway",
+          elementType: "geometry.stroke",
+          stylers: [{ color: "#1f2835" }],
+        },
+        {
+          featureType: "road.highway",
+          elementType: "labels.text.fill",
+          stylers: [{ color: "#f3d19c" }],
+        },
+        {
+          featureType: "transit",
+          elementType: "geometry",
+          stylers: [{ color: "#2f3948" }],
+        },
+        {
+          featureType: "transit.station",
+          elementType: "labels.text.fill",
+          stylers: [{ color: "#d59563" }],
+        },
+        {
+          featureType: "water",
+          elementType: "geometry",
+          stylers: [{ color: "#17263c" }],
+        },
+        {
+          featureType: "water",
+          elementType: "labels.text.fill",
+          stylers: [{ color: "#515c6d" }],
+        },
+        {
+          featureType: "water",
+          elementType: "labels.text.stroke",
+          stylers: [{ color: "#17263c" }],
+        },
+      ],
+      disableDefaultUI: false,
+      zoomControl: true,
+      streetViewControl: false, // Cleaner UI
+      mapTypeControl: false,    // Cleaner UI
+      fullscreenControl: true,
+  }), []);
 
-      if (!isMounted) return;
-      if (!mapContainerRef.current) return;
-      if (mapRef.current) return; // Already initialized
-
-      // Fix default marker icons
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      delete (L.Icon.Default.prototype as any)._getIconUrl;
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl:
-          "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png",
-        iconUrl:
-          "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png",
-        shadowUrl:
-          "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
-      });
-
-      const map = L.map(mapContainerRef.current, {
-        center: [16.5062, 80.648],
-        zoom: 12,
-        zoomControl: true,
-        scrollWheelZoom: true,
-      });
-
-      // OpenStreetMap Tiles
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19,
-      }).addTo(map);
-
-      if (isMounted) {
-        mapRef.current = map;
-        setLeafletLoaded(true);
-      } else {
-        map.remove();
-      }
-    };
-
-    initMap();
-
-    return () => {
-      isMounted = false;
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-      }
-    };
-  }, []);
-
-  // Add markers when data + map are ready
-  useEffect(() => {
-    if (!mapRef.current || !mapData || !leafletLoaded) return;
-
-    const addMarkers = async () => {
-      const L = (await import("leaflet")).default;
-      const map = mapRef.current;
-
-      // Clear existing layers (except tile layer)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      map.eachLayer((layer: any) => {
-        if (layer instanceof L.Marker || layer instanceof L.CircleMarker) {
-          map.removeLayer(layer);
-        }
-      });
-
-      if (mapData.data.length === 0) return;
-
-      const bounds = L.latLngBounds([]);
-
-      mapData.data.forEach((marker) => {
-        const color = SEVERITY_COLORS[marker.severity] || "#6b7280";
-
-        const circleMarker = L.circleMarker([marker.lat, marker.lng], {
-          radius: marker.severity === "Fatal" ? 12 : marker.severity === "Grievous" ? 10 : 8,
-          fillColor: color,
-          color: "#1e293b",
-          weight: 2,
-          opacity: 1,
-          fillOpacity: 0.8,
-          className: 'cursor-pointer', // Standard Leaflet option for adding CSS class
-        }).addTo(map);
-
-        // Click handler -> Navigate to detail page
-        circleMarker.on('click', () => {
-            router.push(`/accidents/${marker.id}`);
-        });
-
-        // Hover tooltip (Popup acts as hover info if we set it to open on hover, but click is better for mobile/details)
-        // Let's stick to click-for-details which is standard, but add a tooltip for quick info
-        circleMarker.bindTooltip(`FIR #${marker.fir_number} (${marker.severity})`, {
-            permanent: false,
-            direction: 'top',
-            offset: [0, -10],
-            opacity: 0.9,
-            className: 'accident-tooltip'
-        });
-
-        bounds.extend([marker.lat, marker.lng]);
-      });
-
-      // Fit map to show all markers
-      if (mapData.data.length > 0) {
-        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
-      }
-    };
-
-    addMarkers();
-  }, [mapData, leafletLoaded, showHeatmap, router]);
-
-  // Heatmap toggle
-  useEffect(() => {
-    if (!mapRef.current || !leafletLoaded || !showHeatmap) return;
-
-    const addHeatmap = async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/map/heatmap`);
-        const heatData = await res.json();
-
-        if (!heatData.data || heatData.data.length === 0) return;
-
-        const L = (await import("leaflet")).default;
-
-        // Simple heat visualization using circles
-        heatData.data.forEach((point: [number, number, number]) => {
-          const [lat, lng, intensity] = point;
-          L.circle([lat, lng], {
-            radius: 300 * intensity,
-            fillColor: intensity > 0.7 ? "#ef4444" : intensity > 0.4 ? "#f59e0b" : "#3b82f6",
-            fillOpacity: 0.3,
-            stroke: false,
-            interactive: false, // Heatmap layer shouldn't block clicks
-          }).addTo(mapRef.current);
-        });
-      } catch (err) {
-        console.error("Heatmap error:", err);
-      }
-    };
-
-    addHeatmap();
-  }, [showHeatmap, leafletLoaded]);
+  if (loadError) {
+    return <div className="text-red-500">Error loading maps</div>
+  }
 
   return (
     <div className="space-y-4">
@@ -269,11 +245,44 @@ export default function AccidentMap() {
             <p className="text-red-400">{error}</p>
           </div>
         )}
-        <div
-          ref={mapContainerRef}
-          id="accident-map"
-          style={{ height: "500px", width: "100%", background: "#1e293b" }}
-        />
+        
+        {isLoaded && (
+            <GoogleMap
+                mapContainerStyle={containerStyle}
+                center={mapData?.center || center}
+                zoom={10}
+                options={mapOptions}
+            >
+                {/* Markers */}
+                {!showHeatmap && mapData?.data.map((marker) => (
+                    <Circle
+                        key={marker.id}
+                        center={{ lat: marker.lat, lng: marker.lng }}
+                        radius={marker.severity === "Fatal" ? 120 : marker.severity === "Grievous" ? 80 : 50} 
+                        options={{
+                            strokeColor: "#1e293b",
+                            strokeOpacity: 0.8,
+                            strokeWeight: 2,
+                            fillColor: SEVERITY_COLORS[marker.severity] || "#6b7280",
+                            fillOpacity: 0.8,
+                            clickable: true,
+                        }}
+                        onClick={() => onMarkerClick(marker.id)}
+                    />
+                ))}
+
+                 {/* Heatmap */}
+                 {showHeatmap && heatmapData.length > 0 && (
+                    <HeatmapLayer
+                        data={heatmapData}
+                        options={{
+                            radius: 30,
+                            opacity: 0.6,
+                        }}
+                    />
+                 )}
+            </GoogleMap>
+        )}
       </div>
 
       {/* Stats below map */}
