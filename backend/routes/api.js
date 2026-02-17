@@ -43,4 +43,8 @@ router.get('/map/heatmap', mapController.getHeatmapData);
 router.post('/map/geocode', mapController.geocodeAndStore);
 router.post('/map/geocode-all', mapController.geocodeAll);
 
+// ================ Bulk Processing from R2 ================
+router.get('/bulk/list', firController.listR2FIRs);
+router.post('/bulk/process', firController.bulkProcessFromR2);
+
 module.exports = router;

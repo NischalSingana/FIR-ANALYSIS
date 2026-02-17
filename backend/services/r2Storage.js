@@ -8,7 +8,7 @@
  *   R2_BUCKET_NAME, R2_PUBLIC_URL (optional — for public access)
  */
 
-const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 const fs = require('fs');
 const path = require('path');
 
@@ -119,4 +119,88 @@ async function getFileStream(key) {
   }
 }
 
-module.exports = { uploadToR2, deleteFromR2, getFileStream };
+/**
+ * List all files in R2 bucket under a prefix
+ * @param {string} prefix - Key prefix to filter (default: 'fir-pdfs/')
+ * @returns {Promise<Array<{key: string, size: number, lastModified: Date}>>}
+ */
+async function listR2Files(prefix = 'fir-pdfs/') {
+  const client = getR2Client();
+  if (!client) return [];
+
+  try {
+    const allFiles = [];
+    let continuationToken = undefined;
+
+    do {
+      const command = new ListObjectsV2Command({
+        Bucket: BUCKET,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+        MaxKeys: 1000,
+      });
+
+      const response = await client.send(command);
+      
+      if (response.Contents) {
+        for (const obj of response.Contents) {
+          if (obj.Key && obj.Key.toLowerCase().endsWith('.pdf')) {
+            allFiles.push({
+              key: obj.Key,
+              size: obj.Size,
+              lastModified: obj.LastModified,
+            });
+          }
+        }
+      }
+
+      continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    console.log(`📋 Found ${allFiles.length} PDFs in R2 bucket (prefix: ${prefix})`);
+    return allFiles;
+  } catch (err) {
+    console.error('❌ R2 list error:', err.message);
+    return [];
+  }
+}
+
+/**
+ * Download a file from R2 to a local temp path
+ * @param {string} key - R2 object key
+ * @param {string} localDir - Local directory to save to
+ * @returns {Promise<{success: boolean, localPath: string, originalName: string}>}
+ */
+async function downloadR2ToLocal(key, localDir = '/tmp') {
+  const client = getR2Client();
+  if (!client || !key) return { success: false };
+
+  try {
+    const command = new GetObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+    });
+
+    const response = await client.send(command);
+    const fileName = path.basename(key);
+    const localPath = path.join(localDir, fileName);
+
+    // Ensure directory exists
+    fs.mkdirSync(localDir, { recursive: true });
+
+    // Write stream to file
+    const chunks = [];
+    for await (const chunk of response.Body) {
+      chunks.push(chunk);
+    }
+    fs.writeFileSync(localPath, Buffer.concat(chunks));
+
+    console.log(`⬇️  Downloaded: ${key} → ${localPath}`);
+    return { success: true, localPath, originalName: fileName };
+  } catch (err) {
+    console.error(`❌ R2 download error for ${key}:`, err.message);
+    return { success: false, localPath: null, originalName: null };
+  }
+}
+
+module.exports = { uploadToR2, deleteFromR2, getFileStream, listR2Files, downloadR2ToLocal };
