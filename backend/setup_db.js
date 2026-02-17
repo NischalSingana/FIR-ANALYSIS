@@ -1,9 +1,12 @@
 const { Pool } = require('pg');
 const dotenv = require('dotenv');
 
-dotenv.config();
+const path = require('path');
+dotenv.config({ path: path.join(__dirname, '.env') });
 
 async function resetDatabase() {
+    console.log('🔗 Connecting to:', process.env.DATABASE_URL?.[0] ? 'URL found' : 'URL MISSING');
+    
     const pool = new Pool({
         connectionString: process.env.DATABASE_URL,
         ssl: { rejectUnauthorized: false },
