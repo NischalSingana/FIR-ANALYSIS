@@ -46,5 +46,6 @@ router.post('/map/geocode-all', mapController.geocodeAll);
 // ================ Bulk Processing from R2 ================
 router.get('/bulk/list', firController.listR2FIRs);
 router.post('/bulk/process', firController.bulkProcessFromR2);
+router.post('/bulk/stop', firController.stopBulkProcess);
 
 module.exports = router;

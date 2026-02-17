@@ -748,6 +748,17 @@ exports.getTrends = async (req, res) => {
     }
 };
 
+let isBulkProcessingStopped = false;
+
+// ========================================================================
+// POST /api/bulk/stop — Stop the active bulk process
+// ========================================================================
+exports.stopBulkProcess = (req, res) => {
+    isBulkProcessingStopped = true;
+    console.log('🛑 Bulk processing stop requested');
+    res.json({ success: true, message: 'Processing will stop after the current file finishes.' });
+};
+
 // ========================================================================
 // GET /api/bulk/list — List all PDFs in R2 bucket (preview before processing)
 // ========================================================================
@@ -795,6 +806,9 @@ exports.bulkProcessFromR2 = async (req, res) => {
         console.log(`   Batch size: ${batchSize}, Delay: ${delayMs}ms`);
         console.log(`${'='.repeat(60)}\n`);
 
+        // Initialize stop flag
+        isBulkProcessingStopped = false;
+
         // Step 1: List all PDFs in bucket
         const allFiles = await listR2Files(prefix);
         if (allFiles.length === 0) {
@@ -841,6 +855,10 @@ exports.bulkProcessFromR2 = async (req, res) => {
         }
 
         for (let i = 0; i < batch.length; i++) {
+            if (isBulkProcessingStopped) {
+                console.log('🛑 Bulk processing HAMMER STOPPED');
+                break;
+            }
             const file = batch[i];
             const progress = `[${i + 1}/${batch.length}]`;
             
