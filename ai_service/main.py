@@ -347,13 +347,6 @@ def translate_text(text: str) -> str:
 def extract_information(text: str) -> FIRData:
     """Extract structured FIR data from text using regex and SpaCy NER."""
 
-    # --- Blacklist of common form headers to ignore ---
-    BLACKLIST_PHRASES = [
-        "reasons for delay in reporting", "delay in reporting", "complainant", "informant",
-        "first information report", "ion report", "under section",
-        "acts & sections", "occurrence of offence", "information received at p.s.",
-        "station house officer", "sho"
-    ]
 
     # 1. FIR Number
     fir_patterns = [
@@ -395,16 +388,11 @@ def extract_information(text: str) -> FIRData:
     for pattern in loc_patterns:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
-            val = match.group(1).strip()
-            # Clean and check against blacklist - only block exact header matches
-            if not any(val.lower().strip() == bp for bp in BLACKLIST_PHRASES):
-                loc_address = val[:200]
-                break
+            loc_address = match.group(1).strip()[:200]  # Cap length
+            break
 
     if not loc_address:
-        # Filter SpaCy results
-        clean_locs = [l for l in locations if not any(l.lower().strip() == bp for bp in BLACKLIST_PHRASES)]
-        loc_address = ", ".join(clean_locs[:3]) if clean_locs else "Unknown"
+        loc_address = ", ".join(locations[:3]) if locations else "Unknown"
 
     location_obj = Location(
         address=loc_address,
@@ -424,27 +412,22 @@ def extract_information(text: str) -> FIRData:
     # 5. Cause
     cause = "Under Investigation"
     cause_patterns = [
-        r"(?:cause|reason|due to|because of)\s*[:\-]?\s*(.+?)(?:\n|\.)",
+        r"(?:cause|reason)\s*[:\-]?\s*(.+?)(?:\n|\.)",
+        r"(?:due to|because of|owing to)\s+(.+?)(?:\n|\.)",
         r"(over\s*speed(?:ing)?|rash\s*driv(?:ing)?|drunk\s*driv(?:ing)?|negligent|signal\s*jump(?:ing)?|wrong\s*side)",
     ]
     for pattern in cause_patterns:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
-            val = match.group(1).strip() if match.lastindex else match.group(0).strip()
-            # Strict blacklist check - only block if matches a header EXACTLY
-            if not any(val.lower().strip() == bp for bp in BLACKLIST_PHRASES):
-                cause = val
-                break
+            cause = match.group(1).strip() if match.lastindex else match.group(0).strip()
+            break
 
-    if cause == "Under Investigation":
-        if nlp:
-            doc = nlp(text[:3000])
-            for sent in doc.sents:
-                clean_sent = sent.text.lower()
-                if any(kw in clean_sent for kw in ["cause", "reason", "due to", "rash", "negligent"]):
-                    if not any(clean_sent.strip() == bp for bp in BLACKLIST_PHRASES):
-                        cause = sent.text.strip()[:300]
-                        break
+    if cause == "Under Investigation" and nlp:
+        doc = nlp(text[:3000])
+        for sent in doc.sents:
+            if any(kw in sent.text.lower() for kw in ["cause", "reason", "due to", "rash", "negligent"]):
+                cause = sent.text.strip()[:300]
+                break
 
     # 6. Victims
     victims = []

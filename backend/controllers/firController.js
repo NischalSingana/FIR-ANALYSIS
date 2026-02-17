@@ -146,29 +146,6 @@ exports.uploadFIR = async (req, res) => {
              console.log(`✨ Llama-3 Enhanced: FIR#${data.fir_number}, Severity: ${data.severity}, Victims: ${data.victims.length}`);
         }
 
-        // --- FINAL SAFETY CHECK: Reject form headers as data ---
-        const boilerplateBlacklist = [
-            "reasons for delay in reporting", "s for delay in reporting", "informant", 
-            "delay in reporting", "complainant", "ion report", "first information report",
-            "p.s.", "police station", "date and time", "landmark"
-        ];
-        
-        if (data.cause) {
-            const causeLower = data.cause.toLowerCase().trim();
-            if (boilerplateBlacklist.some(bp => causeLower === bp || (causeLower.length < 50 && causeLower.startsWith(bp)))) {
-                console.log(`   🚨 SAFETY: Rejecting boilerplate cause: "${data.cause}"`);
-                data.cause = "Under Investigation";
-            }
-        }
-        
-        if (data.location && data.location.address) {
-            const locLower = data.location.address.toLowerCase().trim();
-            if (boilerplateBlacklist.some(bp => locLower === bp || (locLower.length < 50 && locLower.startsWith(bp)))) {
-                console.log(`   🚨 SAFETY: Rejecting boilerplate location: "${data.location.address}"`);
-                data.location.address = data.location.area || "NTR District";
-            }
-        }
-
         // Step 2: Upload PDF to Cloudflare R2
         let pdfUrl = filePath;
         let r2Key = null;
