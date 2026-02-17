@@ -350,9 +350,9 @@ def extract_information(text: str) -> FIRData:
     # --- Blacklist of common form headers to ignore ---
     BLACKLIST_PHRASES = [
         "reasons for delay in reporting", "delay in reporting", "complainant", "informant",
-        "first information report", "ion report", "p.s.", "police station", "under section",
+        "first information report", "ion report", "under section",
         "acts & sections", "occurrence of offence", "information received at p.s.",
-        "station house officer", "sho", "dated", "time"
+        "station house officer", "sho"
     ]
 
     # 1. FIR Number
@@ -396,14 +396,14 @@ def extract_information(text: str) -> FIRData:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             val = match.group(1).strip()
-            # Clean and check against blacklist
-            if not any(bp in val.lower() for bp in BLACKLIST_PHRASES if len(bp) > 5):
+            # Clean and check against blacklist - only block exact header matches
+            if not any(val.lower().strip() == bp for bp in BLACKLIST_PHRASES):
                 loc_address = val[:200]
                 break
 
-    if not loc_address or any(bp in loc_address.lower() for bp in ["first information", "p.s."]):
-        # Filter SpaCy results too
-        clean_locs = [l for l in locations if not any(bp in l.lower() for bp in BLACKLIST_PHRASES)]
+    if not loc_address:
+        # Filter SpaCy results
+        clean_locs = [l for l in locations if not any(l.lower().strip() == bp for bp in BLACKLIST_PHRASES)]
         loc_address = ", ".join(clean_locs[:3]) if clean_locs else "Unknown"
 
     location_obj = Location(
@@ -431,19 +431,18 @@ def extract_information(text: str) -> FIRData:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             val = match.group(1).strip() if match.lastindex else match.group(0).strip()
-            # Strict blacklist check for cause to avoid headers
-            if not any(bp in val.lower() for bp in BLACKLIST_PHRASES):
+            # Strict blacklist check - only block if matches a header EXACTLY
+            if not any(val.lower().strip() == bp for bp in BLACKLIST_PHRASES):
                 cause = val
                 break
 
-    if cause == "Under Investigation" or any(bp in cause.lower() for bp in BLACKLIST_PHRASES):
-        cause = "Under Investigation"
+    if cause == "Under Investigation":
         if nlp:
             doc = nlp(text[:3000])
             for sent in doc.sents:
                 clean_sent = sent.text.lower()
                 if any(kw in clean_sent for kw in ["cause", "reason", "due to", "rash", "negligent"]):
-                    if not any(bp in clean_sent for bp in BLACKLIST_PHRASES):
+                    if not any(clean_sent.strip() == bp for bp in BLACKLIST_PHRASES):
                         cause = sent.text.strip()[:300]
                         break
 
