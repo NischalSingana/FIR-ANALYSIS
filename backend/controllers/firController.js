@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../db');
 const { geocodeAddress } = require('../services/geocoder');
-const { uploadToR2, deleteFromR2, getFileStream } = require('../services/r2Storage');
+const { uploadToR2, deleteFromR2, getFileStream, listR2Files, downloadR2ToLocal } = require('../services/r2Storage');
 
 // ... (existing code)
 
@@ -191,8 +191,30 @@ exports.uploadFIR = async (req, res) => {
                 ]);
                 accidentId = accResult.rows[0].id;
 
-                // Insert location
+                // Insert location — ALWAYS geocode via Google Maps, never trust AI's lat/lng
                 if (data.location) {
+                    let geoLat = null;
+                    let geoLng = null;
+
+                    // Build the best possible address string for geocoding
+                    const fullAddress = [
+                        data.location.address,
+                        data.location.area,
+                        data.location.city
+                    ].filter(Boolean).join(', ');
+
+                    if (fullAddress.length > 3) {
+                        console.log(`📍 Geocoding location for FIR: "${fullAddress}"`);
+                        const geo = await geocodeAddress(fullAddress);
+                        if (geo) {
+                            geoLat = geo.lat;
+                            geoLng = geo.lng;
+                            console.log(`   ✅ Geocoded: [${geoLat}, ${geoLng}]`);
+                        } else {
+                            console.log(`   ❌ Geocoding returned null for: "${fullAddress}"`);
+                        }
+                    }
+
                     await client.query(`
                         INSERT INTO locations (accident_id, address, area, city, latitude, longitude)
                         VALUES ($1, $2, $3, $4, $5, $6)
@@ -200,9 +222,9 @@ exports.uploadFIR = async (req, res) => {
                         accidentId,
                         data.location.address,
                         data.location.area,
-                        data.location.city,
-                        data.location.lat,
-                        data.location.lng
+                        data.location.city || 'NTR District',
+                        geoLat,
+                        geoLng
                     ]);
                 }
 
@@ -334,21 +356,25 @@ exports.getAccidentById = async (req, res) => {
              }
         }
 
-        // CHECK: If location is missing lat/lng (or default Vijayawada), try to geocode
+        // CHECK: If location is missing lat/lng or has default/placeholder coords, re-geocode
         if (location.rows[0]) {
              const loc = location.rows[0];
-             // Default Vijayawada is 16.5062, 80.6480. We check for that OR null.
-             // Using simple epsilon/string match or just null check if we trust the geocoder wasn't run.
-             if (!loc.latitude || parseFloat(loc.latitude) === 16.5062) {
-                 // Try area first (often cleaner), then fallback to full address
-                 let addressStr = loc.area ? `${loc.area}, ${loc.city || 'Vijayawada'}` : loc.address;
+             const lat = loc.latitude ? parseFloat(loc.latitude) : null;
+             const lng = loc.longitude ? parseFloat(loc.longitude) : null;
+
+             // Detect default/placeholder coordinates from AI prompts
+             const isDefault = !lat || !lng
+                 || (Math.abs(lat - 16.5) < 0.01 && Math.abs(lng - 80.6) < 0.01)   // LLM default
+                 || (Math.abs(lat - 16.5062) < 0.01 && Math.abs(lng - 80.648) < 0.01); // Old Vijayawada center
+
+             if (isDefault) {
+                 // Build full address for geocoding
+                 const parts = [loc.address, loc.area, loc.city].filter(Boolean);
+                 let addressStr = parts.join(', ');
                  
-                 // Clean up common noise words that confuse geocoders
-                 addressStr = addressStr.replace(/^(near|opposite|opp\.|beside|behind|in front of|towards)\s+/i, '');
+                 if (!addressStr || addressStr.length < 5) addressStr = loc.area || loc.city || 'NTR District';
                  
-                 if (!addressStr || addressStr.length < 5) addressStr = loc.city || 'Vijayawada';
-                 
-                 console.log(`📍 Geocoding query: "${addressStr}"`);
+                 console.log(`📍 Re-geocoding (had default coords): "${addressStr}"`);
                  const geo = await geocodeAddress(addressStr);
                  
                  if (geo) {
@@ -706,6 +732,272 @@ exports.getTrends = async (req, res) => {
     } catch (err) {
         console.error('❌ getTrends error:', err.message);
         res.status(500).json({ error: err.message });
+    }
+};
+
+// ========================================================================
+// GET /api/bulk/list — List all PDFs in R2 bucket (preview before processing)
+// ========================================================================
+exports.listR2FIRs = async (req, res) => {
+    try {
+        const prefix = req.query.prefix || 'fir-pdfs/';
+        const files = await listR2Files(prefix);
+
+        // Check which ones are already processed
+        const existingRes = await db.query('SELECT pdf_url FROM accidents');
+        const existingUrls = new Set(existingRes.rows.map(r => r.pdf_url));
+
+        const enriched = files.map(f => ({
+            ...f,
+            already_processed: existingUrls.has(f.key) || 
+                [...existingUrls].some(url => url && url.includes(path.basename(f.key))),
+        }));
+
+        const unprocessed = enriched.filter(f => !f.already_processed);
+
+        res.json({
+            success: true,
+            total: files.length,
+            already_processed: files.length - unprocessed.length,
+            to_process: unprocessed.length,
+            files: enriched,
+        });
+    } catch (err) {
+        console.error('❌ listR2FIRs error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+};
+
+// ========================================================================
+// POST /api/bulk/process — Bulk process all unprocessed PDFs from R2
+// ========================================================================
+exports.bulkProcessFromR2 = async (req, res) => {
+    try {
+        const prefix = req.body.prefix || 'fir-pdfs/';
+        const batchSize = Math.min(parseInt(req.body.batch_size) || 50, 100); // Max 100 per batch
+        const delayMs = parseInt(req.body.delay_ms) || 2000; // Delay between files (rate limiting)
+
+        console.log(`\n${'='.repeat(60)}`);
+        console.log(`🚀 BULK PROCESSING — Fetching PDFs from R2 (prefix: ${prefix})`);
+        console.log(`   Batch size: ${batchSize}, Delay: ${delayMs}ms`);
+        console.log(`${'='.repeat(60)}\n`);
+
+        // Step 1: List all PDFs in bucket
+        const allFiles = await listR2Files(prefix);
+        if (allFiles.length === 0) {
+            return res.json({ success: true, message: 'No PDFs found in R2 bucket', total: 0 });
+        }
+
+        // Step 2: Get already processed files
+        const existingRes = await db.query('SELECT pdf_url FROM accidents');
+        const existingUrls = new Set(existingRes.rows.map(r => r.pdf_url));
+
+        const unprocessed = allFiles.filter(f => {
+            const basename = path.basename(f.key);
+            return !existingUrls.has(f.key) && 
+                   ![...existingUrls].some(url => url && url.includes(basename));
+        });
+
+        console.log(`📊 Total PDFs: ${allFiles.length}, Already processed: ${allFiles.length - unprocessed.length}, To process: ${unprocessed.length}`);
+
+        if (unprocessed.length === 0) {
+            return res.json({ 
+                success: true, 
+                message: 'All PDFs are already processed!',
+                total: allFiles.length,
+                already_processed: allFiles.length,
+                newly_processed: 0,
+            });
+        }
+
+        // Step 3: Process in batches
+        const batch = unprocessed.slice(0, batchSize);
+        const results = { processed: 0, failed: 0, errors: [] };
+        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000/process_fir';
+
+        // Send initial response that processing has started
+        // For large batches, we'll process async and return immediately
+        if (batch.length > 10) {
+            res.json({
+                success: true,
+                message: `Processing ${batch.length} FIRs in background. Check /api/stats for progress.`,
+                total_in_bucket: allFiles.length,
+                queued: batch.length,
+                already_processed: allFiles.length - unprocessed.length,
+            });
+        }
+
+        for (let i = 0; i < batch.length; i++) {
+            const file = batch[i];
+            const progress = `[${i + 1}/${batch.length}]`;
+            
+            try {
+                console.log(`\n${progress} 📄 Processing: ${file.key}`);
+
+                // Download from R2 to temp
+                const download = await downloadR2ToLocal(file.key, path.join(__dirname, '../temp'));
+                if (!download.success) {
+                    results.failed++;
+                    results.errors.push({ file: file.key, error: 'Download failed' });
+                    continue;
+                }
+
+                // Send to AI service
+                const FormData = require('form-data');
+                const form = new FormData();
+                form.append('file', fs.createReadStream(download.localPath));
+
+                console.log(`${progress} 🤖 Sending to AI service...`);
+                const aiResponse = await axios.post(aiServiceUrl, form, {
+                    headers: { ...form.getHeaders() },
+                    timeout: 120000,
+                });
+
+                let data = aiResponse.data;
+                console.log(`${progress} ✅ AI extracted: FIR#${data.fir_number}, Severity: ${data.severity}`);
+
+                // Enhance with Llama-3
+                const enhancedData = await analyzeFIRText(data.raw_text);
+                if (enhancedData) {
+                    data = { ...data, ...enhancedData };
+                    data.victims = Array.isArray(enhancedData.victims) ? enhancedData.victims : data.victims;
+                    data.vehicles = Array.isArray(enhancedData.vehicles) ? enhancedData.vehicles : data.vehicles;
+                    data.confidence_score = 0.95;
+                    console.log(`${progress} ✨ Llama-3 enhanced`);
+                }
+
+                // Build R2 public URL
+                const publicUrl = process.env.R2_PUBLIC_URL
+                    ? `${process.env.R2_PUBLIC_URL}/${file.key}`
+                    : file.key;
+
+                // Save to database
+                const client = await db.pool.connect();
+                try {
+                    await client.query('BEGIN');
+
+                    const accResult = await client.query(`
+                        INSERT INTO accidents 
+                            (fir_number, incident_date, cause, severity, pdf_url, status, confidence_score, ai_analysis, raw_text)
+                        VALUES ($1, $2, $3, $4, $5, 'Processed', $6, $7, $8)
+                        RETURNING id
+                    `, [
+                        data.fir_number,
+                        data.date_time !== 'UNKNOWN' ? parseDate(data.date_time) : null,
+                        data.cause,
+                        data.severity,
+                        publicUrl,
+                        data.confidence_score,
+                        data.ai_analysis || null,
+                        data.raw_text || null
+                    ]);
+                    const accidentId = accResult.rows[0].id;
+
+                    // Geocode and insert location
+                    if (data.location) {
+                        let geoLat = null;
+                        let geoLng = null;
+
+                        const fullAddress = [
+                            data.location.address,
+                            data.location.area,
+                            data.location.city
+                        ].filter(Boolean).join(', ');
+
+                        if (fullAddress.length > 3) {
+                            console.log(`${progress} 📍 Geocoding: "${fullAddress}"`);
+                            const geo = await geocodeAddress(fullAddress);
+                            if (geo) {
+                                geoLat = geo.lat;
+                                geoLng = geo.lng;
+                                console.log(`${progress}    ✅ [${geoLat}, ${geoLng}]`);
+                            }
+                        }
+
+                        await client.query(`
+                            INSERT INTO locations (accident_id, address, area, city, latitude, longitude)
+                            VALUES ($1, $2, $3, $4, $5, $6)
+                        `, [
+                            accidentId,
+                            data.location.address,
+                            data.location.area,
+                            data.location.city || 'NTR District',
+                            geoLat,
+                            geoLng
+                        ]);
+                    }
+
+                    // Insert victims
+                    if (data.victims && data.victims.length > 0) {
+                        for (const v of data.victims) {
+                            await client.query(`
+                                INSERT INTO victims (accident_id, age, gender, injury_severity, is_fatality, victim_name)
+                                VALUES ($1, $2, $3, $4, $5, $6)
+                            `, [accidentId, v.age, v.gender, v.injury, data.severity === 'Fatal', v.name || null]);
+                        }
+                    }
+
+                    // Insert vehicles
+                    if (data.vehicles && data.vehicles.length > 0) {
+                        for (const v of data.vehicles) {
+                            await client.query(`
+                                INSERT INTO vehicles (accident_id, vehicle_type, vehicle_number, driver_name)
+                                VALUES ($1, $2, $3, $4)
+                            `, [accidentId, v.type, v.number, v.driver_name]);
+                        }
+                    }
+
+                    await client.query('COMMIT');
+                    results.processed++;
+                    console.log(`${progress} 💾 Saved: accident_id=${accidentId}`);
+                } catch (dbErr) {
+                    await client.query('ROLLBACK');
+                    results.failed++;
+                    results.errors.push({ file: file.key, error: `DB error: ${dbErr.message}` });
+                    console.error(`${progress} ❌ DB error: ${dbErr.message}`);
+                } finally {
+                    client.release();
+                }
+
+                // Clean up temp file
+                try { fs.unlinkSync(download.localPath); } catch (e) {}
+
+                // Rate limit delay
+                if (i < batch.length - 1) {
+                    await new Promise(r => setTimeout(r, delayMs));
+                }
+
+            } catch (fileErr) {
+                results.failed++;
+                results.errors.push({ file: file.key, error: fileErr.message });
+                console.error(`${progress} ❌ Failed: ${fileErr.message}`);
+            }
+        }
+
+        console.log(`\n${'='.repeat(60)}`);
+        console.log(`🏁 BULK PROCESSING COMPLETE`);
+        console.log(`   ✅ Processed: ${results.processed}`);
+        console.log(`   ❌ Failed: ${results.failed}`);
+        console.log(`${'='.repeat(60)}\n`);
+
+        // If we haven't already sent response (small batch)
+        if (batch.length <= 10) {
+            res.json({
+                success: true,
+                total_in_bucket: allFiles.length,
+                already_processed: allFiles.length - unprocessed.length,
+                newly_processed: results.processed,
+                failed: results.failed,
+                errors: results.errors.slice(0, 20), // Only show first 20 errors
+                remaining: unprocessed.length - batch.length,
+            });
+        }
+
+    } catch (err) {
+        console.error('❌ bulkProcessFromR2 error:', err.message);
+        if (!res.headersSent) {
+            res.status(500).json({ error: err.message });
+        }
     }
 };
 
