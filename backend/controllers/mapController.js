@@ -46,7 +46,7 @@ exports.getMapLocations = async (req, res) => {
     res.json({
       success: true,
       count: markers.length,
-      center: { lat: 16.5062, lng: 80.6480 },  // Vijayawada center
+      center: { lat: 16.60, lng: 80.45 },  // NTR District center
       data: markers,
     });
   } catch (err) {
