@@ -402,55 +402,70 @@ exports.downloadFIR = async (req, res) => {
             return res.status(404).json({ error: 'No PDF attached to this record' });
         }
 
-        // Check if it's an R2 URL
-        if (pdf_url.includes('r2.cloudflarestorage.com') || (process.env.R2_PUBLIC_URL && pdf_url.includes(process.env.R2_PUBLIC_URL))) {
-            // Extract Key: .../fir-pdfs/filename.pdf
-            const parts = pdf_url.split('/fir-pdfs/');
-            let key = null;
-            if (parts.length > 1) {
-                // Determine key based on URL structure
-                // Usually .../fir-pdfs/timestamp-name.pdf -> key is fir-pdfs/timestamp-name.pdf
-                // The split removes '.../', so we need to re-add directory prefix if needed or take part[1]
-                // Let's assume the key is `fir-pdfs/${parts[1]}`
-                key = `fir-pdfs/${parts[1]}`;
+        console.log(`📂 Attempting to serve PDF: ${pdf_url}`);
+
+        // Strategy 1: Cloudflare R2 (Key or URL)
+        const isR2Key = pdf_url.startsWith('fir-pdfs/');
+        const isR2Url = pdf_url.includes('r2.cloudflarestorage.com') || 
+                       (process.env.R2_PUBLIC_URL && pdf_url.includes(process.env.R2_PUBLIC_URL));
+
+        if (isR2Key || isR2Url) {
+            let key = pdf_url;
+            if (isR2Url && !isR2Key) {
+                const parts = pdf_url.split('/fir-pdfs/');
+                if (parts.length > 1) {
+                    key = `fir-pdfs/${parts[1]}`;
+                }
             }
-            
-            if (key) {
+
+            console.log(`☁️ Proxying from R2: ${key}`);
+            try {
                 const stream = await getFileStream(key);
                 if (stream) {
-                     res.setHeader('Content-Type', 'application/pdf');
-                     res.setHeader('Content-Disposition', `inline; filename="FIR_${fir_number}.pdf"`);
-                     
-                     // stream is a ReadableStream (Web API) or Readable (Node)? aws-sdk v3 returns Web Stream in some envs or Node Stream.
-                     // In Node.js, Body is usually an IncomingMessage (Readable).
-                     if (stream.pipe) {
-                         stream.pipe(res);
-                     } else {
-                         // Convert Web Stream to Node Stream if needed, or buffer
-                         const chunks = [];
-                         for await (const chunk of stream) {
-                             chunks.push(chunk);
-                         }
-                         const buffer = Buffer.concat(chunks);
-                         res.send(buffer);
-                     }
-                } else {
-                     // Fallback to redirect if stream fails
-                     res.redirect(pdf_url);
+                    res.setHeader('Content-Type', 'application/pdf');
+                    // Clean up filename for header
+                    res.setHeader('Content-Disposition', `inline; filename="FIR_${fir_number.replace(/\//g, '_')}.pdf"`);
+                    
+                    if (stream.pipe) {
+                        return stream.pipe(res);
+                    } else {
+                        const chunks = [];
+                        for await (const chunk of stream) {
+                            chunks.push(chunk);
+                        }
+                        return res.send(Buffer.concat(chunks));
+                    }
                 }
-            } else {
-                 return res.redirect(pdf_url); 
+            } catch (r2Err) {
+                console.error('❌ R2 error:', r2Err.message);
+                if (isR2Url) return res.redirect(pdf_url);
             }
-        } else {
-            // Local file
-             if (fs.existsSync(pdf_url)) {
-                 res.setHeader('Content-Type', 'application/pdf');
-                 res.setHeader('Content-Disposition', `inline; filename="FIR_${fir_number}.pdf"`);
-                 fs.createReadStream(pdf_url).pipe(res);
-             } else {
-                 res.status(404).json({ error: 'Local file not found' });
-             }
         }
+
+        // Strategy 2: Local File
+        // Check both absolute and relative to project root
+        const pathsToTry = [
+            pdf_url,
+            path.join(__dirname, '..', pdf_url),
+            path.join(__dirname, '..', 'uploads', path.basename(pdf_url))
+        ];
+
+        for (const p of pathsToTry) {
+            if (fs.existsSync(p) && fs.lstatSync(p).isFile()) {
+                console.log(`🏠 Serving local file: ${p}`);
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setHeader('Content-Disposition', `inline; filename="FIR_${fir_number.replace(/\//g, '_')}.pdf"`);
+                return fs.createReadStream(p).pipe(res);
+            }
+        }
+
+        // Strategy 3: External Redirect
+        if (pdf_url.startsWith('http')) {
+            console.log(`🌐 Redirecting to: ${pdf_url}`);
+            return res.redirect(pdf_url);
+        }
+
+        res.status(404).json({ error: 'PDF file not found' });
     } catch (err) {
         console.error('❌ downloadFIR error:', err.message);
         res.status(500).json({ error: err.message });
