@@ -210,12 +210,28 @@ def smart_extract_text(pdf_path: str) -> str:
 
             for i, page in enumerate(pdf.pages):
                 page_num = i + 1
+                is_last_page = (page_num == total_pages)
 
-                # Step 1: Try free text extraction
+                # Step 1: Try free text extraction first (to get page stats)
                 page_text = page.extract_text()
                 text_len = len(page_text.strip()) if page_text else 0
 
-                if page_text and text_len >= SCANNED_PAGE_THRESHOLD:
+                # Force Vision API for the last page (often contains Telugu/handwritten content)
+                if is_last_page:
+                    print(f"   Page {page_num} (Last Page): 🚨 Forcing Vision API for accurate Telugu/Handwritten text")
+                    ocr_text = ocr_page_with_vision(page)
+                    if ocr_text:
+                        all_text += ocr_text + "\n"
+                        scanned_pages += 1
+                        print(f"   ✅ Vision API extraction successful for last page ({len(ocr_text)} chars)")
+                    else:
+                        print(f"   ⚠️ Vision API failed/empty for last page, falling back to pdfplumber")
+                        if page_text:
+                            all_text += page_text + "\n"
+                            typed_pages += 1
+                
+                # Normal logic for other pages
+                elif page_text and text_len >= SCANNED_PAGE_THRESHOLD:
                     # ✅ Typed page — use free extracted text
                     print(f"   Page {page_num}: ✅ Typed ({text_len} chars) — FREE extraction")
                     all_text += page_text + "\n"
