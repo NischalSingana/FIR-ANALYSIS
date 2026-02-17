@@ -774,7 +774,7 @@ exports.listR2FIRs = async (req, res) => {
 exports.bulkProcessFromR2 = async (req, res) => {
     try {
         const prefix = req.body.prefix || 'fir-pdfs/';
-        const batchSize = Math.min(parseInt(req.body.batch_size) || 50, 100); // Max 100 per batch
+        const batchSize = Math.min(parseInt(req.body.batch_size) || 50, 1000); // 1000 limit for 8GB server
         const delayMs = parseInt(req.body.delay_ms) || 2000; // Delay between files (rate limiting)
 
         console.log(`\n${'='.repeat(60)}`);
