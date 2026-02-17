@@ -62,8 +62,17 @@ except ImportError:
     print("⚠️ Translation libraries not available")
 
 # ========== Threshold for scanned page detection ==========
-# ========== Threshold for scanned page detection ==========
-SCANNED_PAGE_THRESHOLD = 50  # chars — if extracted text < this, page is likely scanned
+SCANNED_PAGE_THRESHOLD = 200  # chars — if extracted text < this, page is likely scanned or poor quality
+
+def is_form_boilerplate_dense(text: str) -> bool:
+    """Detect if the text is mostly just form headers without actual content."""
+    if not text: return True
+    labels = ["first information report", "district", "ps:", "p.s.", "year", "date", "time", "acts", "sections"]
+    found_labels = [l for l in labels if l in text.lower()]
+    # If we find many labels but the text is short, it's probably just a form header
+    return len(found_labels) >= 3 and len(text.strip()) < 500
+
+# ... (smart_extract_text updated logic below)
 
 
 # ========== FastAPI App ==========
@@ -210,44 +219,38 @@ def smart_extract_text(pdf_path: str) -> str:
 
             for i, page in enumerate(pdf.pages):
                 page_num = i + 1
-                is_last_page = (page_num == total_pages)
+                is_critical_page = (page_num == 1 or page_num == total_pages)
 
-                # Step 1: Try free text extraction first (to get page stats)
-                page_text = page.extract_text()
-                text_len = len(page_text.strip()) if page_text else 0
+                # Step 1: Try free text extraction first
+                page_text = page.extract_text() or ""
+                text_len = len(page_text.strip())
 
-                # Force Vision API for the last page (often contains Telugu/handwritten content)
-                if is_last_page:
-                    print(f"   Page {page_num} (Last Page): 🚨 Forcing Vision API for accurate Telugu/Handwritten text")
+                # Step 2: Decide if we need Google Vision API
+                needs_vision = False
+                if is_critical_page:
+                    needs_vision = True
+                    print(f"   Page {page_num}: 🚨 Critical page (First/Last) — forcing Vision API")
+                elif text_len < SCANNED_PAGE_THRESHOLD:
+                    needs_vision = True
+                    print(f"   Page {page_num}: 🔍 Low text ({text_len} chars) — using Vision API")
+                elif is_form_boilerplate_dense(page_text):
+                    needs_vision = True
+                    print(f"   Page {page_num}: 📋 Dense form detected — using Vision API for better OCR")
+
+                if needs_vision:
                     ocr_text = ocr_page_with_vision(page)
                     if ocr_text:
                         all_text += ocr_text + "\n"
                         scanned_pages += 1
-                        print(f"   ✅ Vision API extraction successful for last page ({len(ocr_text)} chars)")
                     else:
-                        print(f"   ⚠️ Vision API failed/empty for last page, falling back to pdfplumber")
-                        if page_text:
-                            all_text += page_text + "\n"
-                            typed_pages += 1
-                
-                # Normal logic for other pages
-                elif page_text and text_len >= SCANNED_PAGE_THRESHOLD:
+                        print(f"   ⚠️ Vision API failed/empty, falling back to pdfplumber")
+                        all_text += page_text + "\n"
+                        typed_pages += 1
+                else:
                     # ✅ Typed page — use free extracted text
                     print(f"   Page {page_num}: ✅ Typed ({text_len} chars) — FREE extraction")
                     all_text += page_text + "\n"
                     typed_pages += 1
-                else:
-                    # 🔍 Scanned page — use Google Vision API
-                    print(f"   Page {page_num}: 🔍 Scanned/Low text ({text_len} chars) — using Vision API")
-                    ocr_text = ocr_page_with_vision(page)
-                    if ocr_text:
-                        all_text += ocr_text + "\n"
-                        scanned_pages += 1
-                    else:
-                        # Fallback: use whatever little text pdfplumber got
-                        if page_text:
-                            all_text += page_text + "\n"
-                        print(f"   Page {page_num}: ⚠️ Vision API returned no text")
 
         print(f"\n📊 Extraction summary: {typed_pages} typed + {scanned_pages} scanned = {typed_pages + scanned_pages} pages processed")
 
