@@ -127,6 +127,23 @@ exports.uploadFIR = async (req, res) => {
              console.log(`✨ Llama-3 Enhanced: FIR#${data.fir_number}, Severity: ${data.severity}, Victims: ${data.victims.length}`);
         }
 
+        // --- FINAL SAFETY CHECK: Reject form headers as data ---
+        const boilerplateBlacklist = [
+            "reasons for delay in reporting", "s for delay in reporting", "informant", 
+            "delay in reporting", "complainant", "ion report", "first information report",
+            "p.s.", "police station", "date and time", "landmark"
+        ];
+        
+        if (data.cause && boilerplateBlacklist.some(bp => data.cause.toLowerCase().includes(bp))) {
+            console.log(`   🚨 SAFETY: Rejecting boilerplate cause: "${data.cause}"`);
+            data.cause = "Under Investigation";
+        }
+        
+        if (data.location && data.location.address && boilerplateBlacklist.some(bp => data.location.address.toLowerCase().includes(bp))) {
+            console.log(`   🚨 SAFETY: Rejecting boilerplate location: "${data.location.address}"`);
+            data.location.address = data.location.area || "NTR District";
+        }
+
         // Step 2: Upload PDF to Cloudflare R2
         let pdfUrl = filePath;
         let r2Key = null;
@@ -860,6 +877,21 @@ exports.bulkProcessFromR2 = async (req, res) => {
                     data.vehicles = Array.isArray(enhancedData.vehicles) ? enhancedData.vehicles : data.vehicles;
                     data.confidence_score = 0.95;
                     console.log(`${progress} ✨ Llama-3 enhanced`);
+                }
+
+                // --- FINAL SAFETY CHECK: Reject form headers as data ---
+                const boilerplateBlacklist = [
+                    "reasons for delay in reporting", "s for delay in reporting", "informant", 
+                    "delay in reporting", "complainant", "ion report", "first information report",
+                    "p.s.", "police station", "date and time", "landmark"
+                ];
+                
+                if (data.cause && boilerplateBlacklist.some(bp => data.cause.toLowerCase().includes(bp))) {
+                    data.cause = "Under Investigation";
+                }
+                
+                if (data.location && data.location.address && boilerplateBlacklist.some(bp => data.location.address.toLowerCase().includes(bp))) {
+                    data.location.address = data.location.area || "NTR District";
                 }
 
                 // Build R2 public URL
