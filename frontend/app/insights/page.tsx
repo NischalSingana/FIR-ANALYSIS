@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { RefreshCw, Shield, AlertTriangle, Lightbulb, UserCheck, TrendingUp, ChevronDown, ChevronUp } from 'lucide-react';
+import { RefreshCw, Shield, AlertTriangle, Lightbulb, UserCheck, TrendingUp, X } from 'lucide-react';
 import { API_BASE_URL } from "@/lib/api";
 
 interface AnalysisData {
@@ -242,13 +242,13 @@ function StatCard({ label, value, sub, color }: StatCardProps) {
 
 // Simple CSS Bar Chart Component
 function SimpleBarChart({ title, data, labelKey, color }: { title: string, data: { [key: string]: string | number; count: number }[], labelKey: string, color: 'cyan' | 'rose' | 'purple' }) {
-    const [showAll, setShowAll] = useState(false);
+    const [showModal, setShowModal] = useState(false);
     
     if (!data || data.length === 0) return null;
 
     const maxCount = Math.max(...data.map(d => d.count));
     const LIMIT = 8;
-    const displayedData = showAll ? data : data.slice(0, LIMIT);
+    const displayedData = data.slice(0, LIMIT);
     const hiddenCount = data.length - LIMIT;
 
     const colors = {
@@ -258,44 +258,91 @@ function SimpleBarChart({ title, data, labelKey, color }: { title: string, data:
     };
 
     return (
-        <div className="glass p-6 rounded-2xl flex flex-col h-full transition-all duration-300">
-             <div className="flex justify-between items-center mb-4">
-                <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider">{title}</h3>
-                <span className="text-xs text-slate-500 bg-slate-800 px-2 py-1 rounded-md">{data.length} items</span>
-             </div>
-             
-             <div className="space-y-3 flex-1 overflow-hidden">
-                 {displayedData.map((item, index) => {
-                     const percentage = maxCount > 0 ? (item.count / maxCount) * 100 : 0;
-                     return (
-                         <div key={index} className="flex items-center gap-3 text-xs group">
-                             <div className="w-28 text-slate-400 truncate text-right font-medium group-hover:text-slate-200 transition-colors" title={String(item[labelKey])}>
-                                {item[labelKey]}
-                             </div>
-                             <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
-                                 <div 
-                                    className={`h-full rounded-full transition-all duration-1000 ${colors[color]}`} 
-                                    style={{ width: `${percentage}%` }}
-                                 />
-                             </div>
-                             <div className="w-8 text-white font-bold tabular-nums text-right">{item.count}</div>
-                         </div>
-                     );
-                 })}
-             </div>
+        <>
+            <div className="glass p-6 rounded-2xl flex flex-col h-full transition-all duration-300">
+                <div className="flex justify-between items-center mb-4">
+                    <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider">{title}</h3>
+                    <span className="text-xs text-slate-500 bg-slate-800 px-2 py-1 rounded-md">{data.length} items</span>
+                </div>
+                
+                <div className="space-y-3 flex-1 overflow-hidden">
+                    {displayedData.map((item, index) => {
+                        const percentage = maxCount > 0 ? (item.count / maxCount) * 100 : 0;
+                        return (
+                            <div key={index} className="flex items-center gap-3 text-xs group">
+                                <div className="w-28 text-slate-400 truncate text-right font-medium group-hover:text-slate-200 transition-colors" title={String(item[labelKey])}>
+                                    {item[labelKey]}
+                                </div>
+                                <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+                                    <div 
+                                        className={`h-full rounded-full transition-all duration-1000 ${colors[color]}`} 
+                                        style={{ width: `${percentage}%` }}
+                                    />
+                                </div>
+                                <div className="w-8 text-white font-bold tabular-nums text-right">{item.count}</div>
+                            </div>
+                        );
+                    })}
+                </div>
 
-             {data.length > LIMIT && (
-                 <button 
-                    onClick={() => setShowAll(!showAll)}
-                    className="mt-4 w-full py-2 flex items-center justify-center gap-2 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-all border border-transparent hover:border-slate-700"
-                 >
-                    {showAll ? (
-                        <>Show Less <ChevronUp size={14} /></>
-                    ) : (
-                        <>View All (+{hiddenCount} more) <ChevronDown size={14} /></>
-                    )}
-                 </button>
-             )}
-        </div>
+                {data.length > LIMIT && (
+                    <button 
+                        onClick={() => setShowModal(true)}
+                        className="mt-4 w-full py-2 flex items-center justify-center gap-2 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-all border border-transparent hover:border-slate-700"
+                    >
+                        View All (+{hiddenCount} more)
+                    </button>
+                )}
+            </div>
+
+            {/* MODAL OVERLAY */}
+            {showModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+                    <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[80vh] flex flex-col shadow-2xl relative animate-in zoom-in-95 duration-200">
+                        {/* Modal Header */}
+                        <div className="flex items-center justify-between p-6 border-b border-slate-800 bg-slate-900/50 rounded-t-2xl">
+                            <div>
+                                <h3 className="text-xl font-bold text-white">{title}</h3>
+                                <p className="text-sm text-slate-400 mt-1">Full detailed breakdown of all {data.length} categories</p>
+                            </div>
+                            <button 
+                                onClick={() => setShowModal(false)}
+                                className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-colors"
+                            >
+                                <X size={24} />
+                            </button>
+                        </div>
+
+                        {/* Modal Body - Scrollable */}
+                        <div className="overflow-y-auto p-6 space-y-4 custom-scrollbar">
+                            {data.map((item, index) => {
+                                const percentage = maxCount > 0 ? (item.count / maxCount) * 100 : 0;
+                                return (
+                                    <div key={index} className="flex items-center gap-4 group hover:bg-slate-800/30 p-2 rounded-lg transition-colors">
+                                        {/* Full Text Label */}
+                                        <div className="w-1/3 text-sm text-slate-300 font-medium leading-tight">
+                                            {item[labelKey]}
+                                        </div>
+                                        
+                                        {/* Bar */}
+                                        <div className="flex-1 h-3 bg-slate-800 rounded-full overflow-hidden">
+                                            <div 
+                                                className={`h-full rounded-full ${colors[color]}`} 
+                                                style={{ width: `${percentage}%` }}
+                                            />
+                                        </div>
+                                        
+                                        {/* Count */}
+                                        <div className="w-12 text-white font-bold text-lg tabular-nums text-right">
+                                            {item.count}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            )}
+        </>
     );
 }
