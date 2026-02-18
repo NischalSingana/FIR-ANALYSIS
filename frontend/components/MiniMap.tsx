@@ -1,13 +1,21 @@
 "use client";
 
-import { GoogleMap, useJsApiLoader, Marker } from "@react-google-maps/api";
+import { GoogleMap, useJsApiLoader, MarkerF } from "@react-google-maps/api";
 import { useMemo } from "react";
-import { GOOGLE_MAPS_LIBRARIES } from "@/lib/map-config";
+import { GOOGLE_MAPS_LIBRARIES } from "@/lib/google-maps";
 
 interface MiniMapProps {
   lat: number;
   lng: number;
 }
+
+const mapStyles = [
+  { elementType: "geometry", stylers: [{ color: "#0f172a" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#94a3b8" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#0f172a" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#1e293b" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#020617" }] },
+];
 
 const containerStyle = {
   width: "100%",
@@ -26,48 +34,27 @@ export default function MiniMap({ lat, lng }: MiniMapProps) {
   const mapOptions = useMemo(() => ({
     disableDefaultUI: true,
     zoomControl: true,
-    streetViewControl: false,
-    mapTypeControl: false,
-    styles: [
-        { elementType: "geometry", stylers: [{ color: "#242f3e" }] },
-        { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
-        { elementType: "labels.text.fill", stylers: [{ color: "#746855" }] },
-        {
-          featureType: "road",
-          elementType: "geometry",
-          stylers: [{ color: "#38414e" }],
-        },
-        {
-            featureType: "road",
-            elementType: "geometry.stroke",
-            stylers: [{ color: "#212a37" }],
-        },
-        {
-            featureType: "water",
-            elementType: "geometry",
-            stylers: [{ color: "#17263c" }],
-        },
-    ]
+    styles: mapStyles,
   }), []);
 
   if (!isLoaded) {
     return (
-        <div className="w-full h-64 bg-slate-800 animate-pulse rounded-xl border border-slate-700 flex items-center justify-center">
-             <span className="text-slate-500">Loading Map...</span>
-        </div>
+      <div className="w-full h-64 bg-slate-900 animate-pulse rounded-xl border border-slate-700 flex items-center justify-center">
+        <div className="w-5 h-5 border-2 border-slate-500 border-t-blue-500 rounded-full animate-spin" />
+      </div>
     );
   }
 
   return (
-    <div className="rounded-xl overflow-hidden border border-slate-700 h-64 w-full relative z-0">
-       <GoogleMap
+    <div className="rounded-xl overflow-hidden border border-slate-700 h-64 w-full relative z-0 shadow-lg">
+      <GoogleMap
         mapContainerStyle={containerStyle}
         center={center}
         zoom={15}
         options={mapOptions}
-       >
-        <Marker position={center} />
-       </GoogleMap>
+      >
+        <MarkerF position={center} />
+      </GoogleMap>
     </div>
   );
 }

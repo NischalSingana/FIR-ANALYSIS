@@ -32,60 +32,52 @@ async function analyzeFIRText(text) {
         const groq = new Groq({ apiKey });
         
         const prompt = `
-            You are a Senior Traffic Safety Analyst reporting directly to the NTR Police Commissioner. 
-            Analyze the following FIR text (which may contain OCR errors and multi-lingual content like Telugu).
-            Translate any non-English text internally to extract accurate information.
-            
-            Text:
+            You are a Senior Traffic Safety Analyst and Accident Reconstruction Expert reporting directly to the NTR Police Commissioner. 
+            Analyze the following FIR text with MAXIMUM DETAIL. 
+
+            YOUR GOAL: Extract EVERY single person (victims/passengers), EVERY vehicle, and the FULL legal context.
+
+            CRITICAL NEGATIVE CONSTRAINTS:
+            - DO NOT output "Name Redacted" if a name exists. Extract the ACTUAL NAME of the victim, passenger, or deceased.
+            - If you see "s for delay in reporting", that is a header. The ACTUAL technical cause is in the narrative.
+            - IGNORE Preamble headers (Station name, etc.) when extracting the Incident Location. Use the narrative description of the road/landmark.
+
+            Text to analyze (Full OCR):
             """
-            ${text.substring(0, 15000)}
+            ${text.substring(0, 50000)}
             """
 
-            Extract and Analyze the following in STRICT JSON format:
-
-            1. fir_number: The FIR number (e.g., "16/2026").
-            2. date_time: Incident date and time in "DD/MM/YYYY HH:MM" format.
-            3. cause: A concise technical cause.
-            4. severity: Classification based on injuries:
-               - "Fatal": Victim died (spot or hospital).
-               - "Grievous": Bone fracture, head injury, loss of limb/sight, or hospitalization > 48hrs.
-               - "Simple": Abrasions, bruises, pain, minor cuts.
-               - "Non-Injury": Only vehicle damage.
-            5. location: Object with { 
-               "address": "Full extracted address", 
-               "area": "SEARCHABLE landmark/village name (e.g. 'Chillakallu', 'Benz Circle'). Priority: 1. Village/Mandal Name, 2. Prominent Landmark.", 
-               "city": "City Name (default Vijayawada/NTR District)", 
-               "lat": 16.5, "lng": 80.6 
-            }. If the text contains GPS coordinates (e.g., 16.123, 80.123), EXTRACT THEM.
-            6. victims: List of objects { "age": int, "gender": "Male"/"Female", "injury": "detailed injury description", "name": "..." }.
-            7. vehicles: List of objects { "type": "Vehicle type", "number": "Registration number", "driver_name": "..." }.
-            8. ai_analysis: Object with the following COMPREHENSIVE structure:
-               {
-                 "accident_reconstruction": "A detailed 3-4 sentence professional reconstruction of exactly how the accident unfolded. Include vehicle movements, point of impact, and aftermath.",
-                 "contributing_factors": ["List 3-5 specific factors like 'Over-speeding above 80 km/h', 'No street lighting at curve', 'Driver fatigue (late night)', 'No helmet worn'"],
-                 "road_conditions": "Describe the road type, surface condition, and geometry (e.g., 'Two-lane National Highway, paved surface, curved section near railway bridge')",
-                 "visibility": "Light and visibility conditions (e.g., 'Daytime - clear visibility', 'Night - no street lighting', 'Dawn - poor visibility due to fog')",
-                 "weather_conditions": "Weather at time of incident (e.g., 'Clear', 'Rainy', 'Foggy', 'Unknown if not stated')",
-                 "helmet_seatbelt": "Safety gear usage status (e.g., 'Victim was NOT wearing a helmet', 'Seatbelt usage unknown', 'Rider had no protective gear')",
-                 "alcohol_drugs": "Any mention of intoxication (e.g., 'Driver suspected of drunk driving', 'No mention of alcohol', 'Breath test pending')",
-                 "speed_analysis": "Speed assessment if inferable (e.g., 'Estimated high speed based on impact severity and skid marks', 'Within speed limit')",
-                 "legal_analysis": {
-                    "applicable_sections": "List specific IPC and MV Act sections (e.g., 'IPC 304A (Death by negligence), IPC 279 (Rash driving), MV Act 184 (Dangerous driving)')",
-                    "charges_explanation": "Brief explanation of why each section applies to this specific case",
-                    "penalty_range": "Potential penalties (e.g., 'Imprisonment up to 2 years and/or fine under IPC 304A')"
-                 },
-                 "recommendations": {
-                    "engineering": "2-3 specific infrastructure improvements with location context (e.g., '1. Install reflective road markers at railway bridge curve 2. Add speed breakers 200m before the bridge 3. Install solar-powered warning signage')",
-                    "enforcement": "2-3 specific police enforcement actions (e.g., '1. Deploy mobile speed camera unit on NH-65 near Chillakallu 2. Night patrolling at identified stretch 3. Drunk driving checkpoint at Jaggaiahpet junction')",
-                    "education": "2-3 awareness campaign suggestions (e.g., '1. Helmet awareness drive targeting two-wheeler riders in Chillakallu 2. School road safety program in Jaggaiahpet mandal 3. Community meeting on NH-65 dangers')"
-                 },
-                 "emergency_response": "Assessment of emergency response (e.g., 'Victim transported to Government Hospital within 30 minutes', 'Delayed response due to remote location')",
-                 "blackspot_prediction": "High/Medium/Low probability with detailed reasoning (e.g., 'HIGH - NH-65 curve near railway bridge has poor lighting, no barriers, and high truck traffic')",
-                 "risk_score": 7,
-                 "similar_case_pattern": "Brief note on whether this fits a known accident pattern (e.g., 'Matches a pattern of late-night NH accidents involving two-wheelers and heavy vehicles')"
-               }
-
-            Return ONLY the generated JSON. Do not include markdown formatting.
+            Extract and Analyze in STRICT JSON format:
+            {
+                "fir_number": "...",
+                "date_time": "DD/MM/YYYY HH:MM",
+                "cause": "Professional technical cause (e.g. Over-speeding, Rash driving, Brake failure). NOT A HEADER.",
+                "severity": "Fatal/Grievous/Simple/Non-Injury",
+                "location": { "address": "Detailed Landmark/Road", "area": "Village/Mandal", "city": "NTR District", "lat": numeric, "lng": numeric },
+                "victims": [{ "name": "Full Name (IMPORTANT)", "age": int, "gender": "...", "injury": "..." }],
+                "vehicles": [{ "type": "...", "number": "...", "driver_name": "Full Name" }],
+                "ai_analysis": {
+                  "summary": "Comprehensive summary of the incident.",
+                  "accident_reconstruction": "Exhaustive 4-6 sentence reconstruction of mechanics.",
+                  "contributing_factors": ["Human error", "Infrastructure", "Weather", "etc."],
+                  "road_conditions": "Surface type, condition, width, etc. (e.g., 'Wet/Slippery', 'Pot-holed')",
+                  "visibility": "Lighting conditions (e.g., 'Daylight', 'Dark - No Streetlights')",
+                  "weather_conditions": "Weather at time of incident (e.g., 'Clear', 'Raining')",
+                  "helmet_seatbelt": "Usage status (e.g., 'Helmet Not Worn', 'Seatbelt Used')",
+                  "alcohol_drugs": "Intoxication status (e.g., 'Alcohol Detected', 'None')",
+                  "speed_analysis": "Estimated speed or behavior (e.g., 'High Speed (>80kmph)', 'Moderate')",
+                  "emergency_response": "Details on ambulance/police arrival (e.g., '108 Ambulance shifted victim')",
+                  "blackspot_prediction": "Is this a potential blackspot? (Yes/No + Reason)",
+                  "similar_case_pattern": "Reference to common accident patterns in this area",
+                  "legal_analysis": { 
+                    "applicable_sections": "List all sections (e.g. 106(1) BNS, 281 BNS, 125(a) BNS, 304A IPC, 184 MV Act)", 
+                    "charges_explanation": "Explain why these specific sections apply.",
+                    "penalty_range": "Potential punishment/fine for these offences (e.g., 'Up to 5 years imprisonment', 'Fine of Rs. 1000')"
+                  },
+                  "recommendations": { "engineering": "...", "enforcement": "...", "education": "..." },
+                  "risk_score": 1-10
+                }
+            }
         `;
 
         const chatCompletion = await groq.chat.completions.create({
@@ -136,15 +128,28 @@ exports.uploadFIR = async (req, res) => {
         const enhancedData = await analyzeFIRText(data.raw_text);
         
         if (enhancedData) {
-             // Merge enhanced data (prefer LLM)
-             data = { ...data, ...enhancedData };
-             // Ensure victims/vehicles are arrays
-             data.victims = Array.isArray(enhancedData.victims) ? enhancedData.victims : data.victims;
-             data.vehicles = Array.isArray(enhancedData.vehicles) ? enhancedData.vehicles : data.vehicles;
-             data.confidence_score = 0.95; // LLM is usually accurate
+            // Merge enhanced data (prefer LLM)
+            data = { ...data, ...enhancedData };
+            // Ensure victims/vehicles are arrays
+            data.victims = Array.isArray(enhancedData.victims) ? enhancedData.victims : data.victims;
+            data.vehicles = Array.isArray(enhancedData.vehicles) ? enhancedData.vehicles : data.vehicles;
+            data.confidence_score = 0.95; // LLM is usually accurate
 
-             console.log(`✨ Llama-3 Enhanced: FIR#${data.fir_number}, Severity: ${data.severity}, Victims: ${data.victims.length}`);
+            console.log(`✨ Llama-3 Enhanced: FIR#${data.fir_number}, Severity: ${data.severity}, Victims: ${data.victims.length}`);
+
+            // --- POST-EXTRACTION SAFETY GUARD ---
+            const boilerplateRegex = /reasons\s+for\s+delay|delay\s+in\s+reporting|police\s+station|ion\s+report|p\.s\./i;
+            if (data.cause && boilerplateRegex.test(data.cause)) {
+                 console.log(`   🚨 SAFETY: Rejecting boilerplate cause: "${data.cause}"`);
+                 data.cause = "Under Investigation";
+                 if (data.ai_analysis) data.ai_analysis.accident_reconstruction = "Narrative analysis pending - potential boilerplate detected in source text.";
+            }
+            if (data.location && data.location.address && boilerplateRegex.test(data.location.address)) {
+                 console.log(`   🚨 SAFETY: Rejecting boilerplate location: "${data.location.address}"`);
+                 data.location.address = data.location.area || "NTR District";
+            }
         }
+
 
         // Step 2: Upload PDF to Cloudflare R2
         let pdfUrl = filePath;

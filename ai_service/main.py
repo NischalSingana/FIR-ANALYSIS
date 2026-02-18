@@ -19,14 +19,21 @@ from google.cloud import vision
 from google.oauth2 import service_account
 
 # Path to the service account JSON key
-# Path to the service account JSON key
 CREDENTIALS_PATH = os.path.join(os.path.dirname(__file__), "google_credentials.json")
 GOOGLE_CREDENTIALS_JSON = os.getenv("GOOGLE_CREDENTIALS_JSON")
+# Support for API Key
+GOOGLE_VISION_API_KEY = os.getenv("GOOGLE_VISION_API_KEY")
 
 vision_client = None
 
 try:
-    if os.path.exists(CREDENTIALS_PATH):
+    if GOOGLE_VISION_API_KEY:
+        print(f"🔑 Loading credentials from GOOGLE_VISION_API_KEY environment variable")
+        vision_client = vision.ImageAnnotatorClient(
+            client_options={"api_key": GOOGLE_VISION_API_KEY}
+        )
+        print("✅ Google Vision API client initialized with API Key")
+    elif os.path.exists(CREDENTIALS_PATH):
         print(f"🔑 Loading credentials from file: {CREDENTIALS_PATH}")
         credentials = service_account.Credentials.from_service_account_file(CREDENTIALS_PATH)
         vision_client = vision.ImageAnnotatorClient(credentials=credentials)
@@ -88,6 +95,7 @@ app.add_middleware(
 
 # ========== Data Models ==========
 class Victim(BaseModel):
+    name: Optional[str] = None
     age: Optional[int] = None
     gender: Optional[str] = None
     injury: Optional[str] = None
@@ -225,17 +233,9 @@ def smart_extract_text(pdf_path: str) -> str:
                 page_text = page.extract_text() or ""
                 text_len = len(page_text.strip())
 
-                # Step 2: Decide if we need Google Vision API
-                needs_vision = False
-                if is_critical_page:
-                    needs_vision = True
-                    print(f"   Page {page_num}: 🚨 Critical page (First/Last) — forcing Vision API")
-                elif text_len < SCANNED_PAGE_THRESHOLD:
-                    needs_vision = True
-                    print(f"   Page {page_num}: 🔍 Low text ({text_len} chars) — using Vision API")
-                elif is_form_boilerplate_dense(page_text):
-                    needs_vision = True
-                    print(f"   Page {page_num}: 📋 Dense form detected — using Vision API for better OCR")
+                # FORCE Vision API for all pages to ensure "Full Detailed Analysis"
+                needs_vision = True
+                print(f"   Page {page_num}: 🚨 High-Quality Mode — Using Vision API for OCR")
 
                 if needs_vision:
                     ocr_text = ocr_page_with_vision(page)
@@ -293,6 +293,10 @@ def ocr_page_with_vision(page) -> str:
         response = vision_client.text_detection(image=image, image_context=image_context)
 
         if response.error.message:
+            err_msg = response.error.message.lower()
+            if "billing" in err_msg:
+                 print("   ❌ Vision API: BILLING ERROR! OCR blocked. Enable billing at: https://console.cloud.google.com/billing")
+                 raise Exception("Google Vision API Billing Disabled. Please enable billing in your Google Cloud Console.")
             print(f"   ❌ Vision API error: {response.error.message}")
             return ""
 
@@ -347,7 +351,14 @@ def translate_text(text: str) -> str:
 def extract_information(text: str) -> FIRData:
     """Extract structured FIR data from text using regex and SpaCy NER."""
 
-
+    # --- Refined filters for specific headers ---
+    BLACKLIST_PHRASES = [
+        "reasons for delay in reporting", "delay in reporting", "complainant", "informant",
+        "first information report", "ion report", "p.s.", "police station", "under section",
+        "acts & sections", "occurrence of offence", "information received at p.s.",
+        "station house officer", "sho", "dated", "time", "landmark"
+    ]
+    
     # 1. FIR Number
     fir_patterns = [
         r"FIR\s*No\.?\s*[:\-]?\s*([A-Z0-9/\-]+)",
@@ -363,9 +374,8 @@ def extract_information(text: str) -> FIRData:
 
     # 2. Date and Time
     date_patterns = [
-        r"(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?)",  # DD/MM/YYYY HH:MM
-        r"(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})",  # DD/MM/YYYY
-        r"Date\s*[:\-]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})",  # Date: DD.MM.YYYY
+        r"(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?)",
+        r"(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})",
     ]
     date_time = "UNKNOWN"
     for pattern in date_patterns:
@@ -374,11 +384,11 @@ def extract_information(text: str) -> FIRData:
             date_time = match.group(1).strip()
             break
 
-    # 3. Location (SpaCy NER + Regex)
+    # 3. Location
     locations = []
     if nlp:
-        doc = nlp(text[:3000])  # Limit text for speed
-        locations = [ent.text for ent in doc.ents if ent.label_ in ["GPE", "LOC"]]
+        doc = nlp(text[:5000])
+        locations = [ent.text for ent in doc.ents if ent.label_ in ["GPE", "LOC", "FAC"]]
 
     loc_patterns = [
         r"(?:Location|Place|Address|Near|At)\s*[:\-]?\s*(.+?)(?:\n|$)",
@@ -388,11 +398,15 @@ def extract_information(text: str) -> FIRData:
     for pattern in loc_patterns:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
-            loc_address = match.group(1).strip()[:200]  # Cap length
-            break
+            val = match.group(1).strip()
+            # Safety check against blacklist
+            if not any(bp in val.lower() for bp in BLACKLIST_PHRASES if len(bp) > 5):
+                loc_address = val[:200]
+                break
 
-    if not loc_address:
-        loc_address = ", ".join(locations[:3]) if locations else "Unknown"
+    if not loc_address or any(bp in loc_address.lower() for bp in ["first information", "p.s.", "ion report"]):
+        loc_address = ", ".join(locations[:3]) if locations else "Vijayawada"
+
 
     location_obj = Location(
         address=loc_address,
@@ -419,15 +433,14 @@ def extract_information(text: str) -> FIRData:
     for pattern in cause_patterns:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
-            cause = match.group(1).strip() if match.lastindex else match.group(0).strip()
-            break
-
-    if cause == "Under Investigation" and nlp:
-        doc = nlp(text[:3000])
-        for sent in doc.sents:
-            if any(kw in sent.text.lower() for kw in ["cause", "reason", "due to", "rash", "negligent"]):
-                cause = sent.text.strip()[:300]
+            val = match.group(1).strip() if match.lastindex else match.group(0).strip()
+            if not any(bp in val.lower() for bp in BLACKLIST_PHRASES):
+                cause = val
                 break
+    
+    if cause == "Under Investigation" or any(bp in cause.lower() for bp in BLACKLIST_PHRASES):
+        cause = "Under Investigation"
+
 
     # 6. Victims
     victims = []
