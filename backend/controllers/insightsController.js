@@ -100,24 +100,6 @@ exports.getCustomInsights = async (req, res) => {
     console.error('❌ [Insights] Error:', err.message);
     res.status(500).json({ error: 'Failed to generate insights', details: err.message });
   }
-    // ... (rest of getCustomInsights logic) ... 
-    
-    res.json({
-      success: true,
-      input_stats: customStats,
-      ...result.insights,
-      meta: {
-        provider: result.provider,
-        model: result.model,
-        latency_ms: result.latencyMs,
-        generated_at: new Date().toISOString(),
-      },
-    });
-
-  } catch (err) {
-    console.error('❌ [Insights] Error:', err.message);
-    res.status(500).json({ error: 'Failed to generate insights', details: err.message });
-  }
 };
 
 /**

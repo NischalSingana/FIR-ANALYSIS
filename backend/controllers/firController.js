@@ -926,8 +926,17 @@ exports.bulkProcessFromR2 = async (req, res) => {
 
         const unprocessed = allFiles.filter(f => {
             const basename = path.basename(f.key);
-            return !existingUrls.has(f.key) && 
-                   ![...existingUrls].some(url => url && url.includes(basename));
+            // Strict check: Is this specific key already in DB?
+            if (existingUrls.has(f.key)) return false;
+
+            // Check if any existing URL *ends with* this basename
+            // (handling case where DB stores full URL but we only have key, or vice versa)
+            // The previous .includes() was too broad (e.g. "Report.pdf" matched "Final Report.pdf")
+            return ![...existingUrls].some(url => {
+                if (!url) return false;
+                const urlBasename = path.basename(url);
+                return urlBasename === basename;
+            });
         });
 
         console.log(`📊 Total PDFs: ${allFiles.length}, Already processed: ${allFiles.length - unprocessed.length}, To process: ${unprocessed.length}`);
