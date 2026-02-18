@@ -24,75 +24,173 @@ const Groq = require('groq-sdk');
 // HELPER: AI Analysis
 // ========================================================================
 async function analyzeFIRText(text) {
-    const apiKey = process.env.GROQ_KEY_1 || process.env.GROQ_KEY_2 || process.env.GROQ_API_KEY;
-    if (!text || !apiKey) return null;
+    // Collect all available keys (Groq + OpenRouter)
+    const keys = [
+        process.env.GROQ_KEY_1,
+        process.env.GROQ_KEY_2,
+        process.env.GROQ_KEY_3,
+        process.env.GROQ_KEY_4,
+        process.env.GROQ_KEY_5,
+        process.env.GROQ_KEY_6,
+        process.env.GROQ_KEY_7,
+        process.env.GROQ_KEY_8,
+        process.env.GROQ_API_KEY,
+        process.env.OPENROUTER_KEY_1,
+        process.env.OPENROUTER_KEY_2,
+        process.env.OPENROUTER_KEY_3,
+        process.env.OPENROUTER_KEY_4
+    ].filter(Boolean);
 
-    try {
-        console.log('🧠 Enhancing data with Llama-3 (Groq)...');
-        const groq = new Groq({ apiKey });
-        
-        const prompt = `
-            You are a Senior Traffic Safety Analyst and Accident Reconstruction Expert reporting directly to the NTR Police Commissioner. 
-            Analyze the following FIR text with MAXIMUM DETAIL. 
-
-            YOUR GOAL: Extract EVERY single person (victims/passengers), EVERY vehicle, and the FULL legal context.
-
-            CRITICAL NEGATIVE CONSTRAINTS:
-            - DO NOT output "Name Redacted" if a name exists. Extract the ACTUAL NAME of the victim, passenger, or deceased.
-            - If you see "s for delay in reporting", that is a header. The ACTUAL technical cause is in the narrative.
-            - IGNORE Preamble headers (Station name, etc.) when extracting the Incident Location. Use the narrative description of the road/landmark.
-
-            Text to analyze (Full OCR):
-            """
-            ${text.substring(0, 50000)}
-            """
-
-            Extract and Analyze in STRICT JSON format:
-            {
-                "fir_number": "...",
-                "date_time": "DD/MM/YYYY HH:MM",
-                "cause": "Professional technical cause (e.g. Over-speeding, Rash driving, Brake failure). NOT A HEADER.",
-                "severity": "Fatal/Grievous/Simple/Non-Injury",
-                "location": { "address": "Detailed Landmark/Road", "area": "Village/Mandal", "city": "NTR District", "lat": numeric, "lng": numeric },
-                "victims": [{ "name": "Full Name (IMPORTANT)", "age": int, "gender": "...", "injury": "..." }],
-                "vehicles": [{ "type": "...", "number": "...", "driver_name": "Full Name" }],
-                "ai_analysis": {
-                  "summary": "Comprehensive summary of the incident.",
-                  "accident_reconstruction": "Exhaustive 4-6 sentence reconstruction of mechanics.",
-                  "contributing_factors": ["Human error", "Infrastructure", "Weather", "etc."],
-                  "road_conditions": "Surface type, condition, width, etc. (e.g., 'Wet/Slippery', 'Pot-holed')",
-                  "visibility": "Lighting conditions (e.g., 'Daylight', 'Dark - No Streetlights')",
-                  "weather_conditions": "Weather at time of incident (e.g., 'Clear', 'Raining')",
-                  "helmet_seatbelt": "Usage status (e.g., 'Helmet Not Worn', 'Seatbelt Used')",
-                  "alcohol_drugs": "Intoxication status (e.g., 'Alcohol Detected', 'None')",
-                  "speed_analysis": "Estimated speed or behavior (e.g., 'High Speed (>80kmph)', 'Moderate')",
-                  "emergency_response": "Details on ambulance/police arrival (e.g., '108 Ambulance shifted victim')",
-                  "blackspot_prediction": "Is this a potential blackspot? (Yes/No + Reason)",
-                  "similar_case_pattern": "Reference to common accident patterns in this area",
-                  "legal_analysis": { 
-                    "applicable_sections": "List all sections (e.g. 106(1) BNS, 281 BNS, 125(a) BNS, 304A IPC, 184 MV Act)", 
-                    "charges_explanation": "Explain why these specific sections apply.",
-                    "penalty_range": "Potential punishment/fine for these offences (e.g., 'Up to 5 years imprisonment', 'Fine of Rs. 1000')"
-                  },
-                  "recommendations": { "engineering": "...", "enforcement": "...", "education": "..." },
-                  "risk_score": 1-10
-                }
-            }
-        `;
-
-        const chatCompletion = await groq.chat.completions.create({
-            messages: [{ role: 'user', content: prompt }],
-            model: 'llama-3.3-70b-versatile',
-            temperature: 0.1,
-            response_format: { type: 'json_object' }
+    // DEBUG LOGGING START
+    const debugLog = (msg) => {
+        const logMsg = `[${new Date().toISOString()}] ${msg}\n`;
+        // Try writing to root first (where typical node execution happens)
+        fs.appendFile('llm_debug.log', logMsg, (err) => {
+             if (err) {
+                 // Fallback to relative path
+                 fs.appendFile(path.join(__dirname, '../llm_debug.log'), logMsg, () => {});
+             }
         });
+    }
 
-        return JSON.parse(chatCompletion.choices[0].message.content);
-
-    } catch (llmErr) {
-        console.error('⚠️ Llama-3 Enhancement failed:', llmErr.message);
+    if (!text) {
+        debugLog('❌ analyzeFIRText: No text provided to analyze.');
         return null;
     }
+    if (keys.length === 0) {
+        debugLog('❌ analyzeFIRText: No API Keys found in environment.');
+        return null;
+    }
+
+    debugLog(`🚀 Starting LLM Analysis. Text length: ${text.length} chars. Available Keys: ${keys.length}`);
+
+    // Try each key until success or exhaustion
+    for (let i = 0; i < keys.length; i++) {
+        const apiKey = keys[i];
+        const isGroq = apiKey.startsWith('gsk_');
+        const isOpenRouter = apiKey.startsWith('sk-or-');
+        const keyId = apiKey.substring(0, 8) + '...'; 
+
+        try {
+            const providerName = isGroq ? 'Groq (Llama-3-70B)' : (isOpenRouter ? 'OpenRouter (Llama-3-70B)' : 'Unknown');
+            console.log(`🧠 Enhancing data with ${providerName} [Attempt ${i+1}/${keys.length}] using key ${keyId}`);
+            debugLog(`🔄 Attempt ${i+1} (${providerName}) with key ${keyId}`);
+
+            const prompt = `
+                You are a Senior Traffic Safety Analyst and Accident Reconstruction Expert reporting directly to the NTR Police Commissioner. 
+                Analyze the following FIR text with MAXIMUM DETAIL. 
+
+                YOUR GOAL: Extract EVERY single person (victims/passengers), EVERY vehicle, and the FULL legal context.
+
+                CRITICAL NEGATIVE CONSTRAINTS:
+                - DO NOT output "Name Redacted" if a name exists. Extract the ACTUAL NAME of the victim, passenger, or deceased.
+                - If you see "s for delay in reporting", that is a header. The ACTUAL technical cause is in the narrative.
+                - IGNORE Preamble headers (Station name, etc.) when extracting the Incident Location. Use the narrative description of the road/landmark.
+
+                Text to analyze (Full OCR):
+                """
+                ${text.substring(0, 50000)}
+                """
+
+                Extract and Analyze in STRICT JSON format:
+                {
+                    "fir_number": "...",
+                    "date_time": "DD/MM/YYYY HH:MM",
+                    "cause": "Professional technical cause (e.g. Over-speeding, Rash driving, Brake failure). NOT A HEADER.",
+                    "severity": "Fatal/Grievous/Simple/Non-Injury",
+                    "location": { "address": "Detailed Landmark/Road", "area": "Village/Mandal", "city": "NTR District", "lat": numeric, "lng": numeric },
+                    "victims": [{ "name": "Full Name (IMPORTANT)", "age": int, "gender": "...", "injury": "..." }],
+                    "vehicles": [{ "type": "...", "number": "...", "driver_name": "Full Name" }],
+                    "ai_analysis": {
+                      "summary": "Comprehensive summary of the incident.",
+                      "accident_reconstruction": "Exhaustive 4-6 sentence reconstruction of mechanics.",
+                      "contributing_factors": ["Human error", "Infrastructure", "Weather", "etc."],
+                      "road_conditions": "Surface type, condition, width, etc. (e.g., 'Wet/Slippery', 'Pot-holed')",
+                      "visibility": "Lighting conditions (e.g., 'Daylight', 'Dark - No Streetlights')",
+                      "weather_conditions": "Weather at time of incident (e.g., 'Clear', 'Raining')",
+                      "helmet_seatbelt": "Usage status (e.g., 'Helmet Not Worn', 'Seatbelt Used')",
+                      "alcohol_drugs": "Intoxication status (e.g., 'Alcohol Detected', 'None')",
+                      "speed_analysis": "Estimated speed or behavior (e.g., 'High Speed (>80kmph)', 'Moderate')",
+                      "emergency_response": "Details on ambulance/police arrival (e.g., '108 Ambulance shifted victim')",
+                      "blackspot_prediction": "Is this a potential blackspot? (Yes/No + Reason)",
+                      "similar_case_pattern": "Reference to common accident patterns in this area",
+                      "legal_analysis": { 
+                        "applicable_sections": "List all sections (e.g. 106(1) BNS, 281 BNS, 125(a) BNS, 304A IPC, 184 MV Act)", 
+                        "charges_explanation": "Explain why these specific sections apply.",
+                        "penalty_range": "Potential punishment/fine for these offences (e.g., 'Up to 5 years imprisonment', 'Fine of Rs. 1000')"
+                      },
+                      "recommendations": { "engineering": "...", "enforcement": "...", "education": "..." },
+                      "risk_score": 1-10
+                    }
+                }
+            `;
+
+            let result = null;
+
+            if (isGroq) {
+                const groq = new Groq({ apiKey });
+                const chatCompletion = await groq.chat.completions.create({
+                    messages: [{ role: 'user', content: prompt }],
+                    model: 'llama-3.3-70b-versatile',
+                    temperature: 0.1,
+                    response_format: { type: 'json_object' }
+                });
+                result = JSON.parse(chatCompletion.choices[0].message.content);
+
+            } else if (isOpenRouter) {
+                const orResponse = await axios.post('https://openrouter.ai/api/v1/chat/completions', {
+                    model: 'meta-llama/llama-3.3-70b-instruct', // Similar model on OpenRouter
+                    messages: [{ role: 'user', content: prompt }],
+                    temperature: 0.1,
+                    response_format: { type: 'json_object' }
+                }, {
+                    headers: {
+                        'Authorization': `Bearer ${apiKey}`,
+                        'HTTP-Referer': 'https://nischalsingana.com', // Required by OpenRouter
+                        'X-Title': 'FIR Analysis Tool'
+                    },
+                    timeout: 120000 // 2 min timeout
+                });
+
+                if (orResponse.data && orResponse.data.choices && orResponse.data.choices[0]) {
+                     const content = orResponse.data.choices[0].message.content;
+                     // Clean markdown if present
+                     const jsonStr = content.replace(/```json\n?|\n?```/g, '').trim();
+                     result = JSON.parse(jsonStr);
+                } else {
+                    throw new Error('OpenRouter response structure invalid');
+                }
+            }
+
+            if (result) {
+                debugLog('✅ LLM Analysis successful!');
+                return result;
+            }
+
+        } catch (llmErr) {
+            const isRateLimit = (llmErr.response && llmErr.response.status === 429) || 
+                                llmErr.message.includes('429') || 
+                                llmErr.status === 429 || 
+                                llmErr.code === 'rate_limit_exceeded';
+            
+            debugLog(`⚠️ Error with key ${keyId}: ${llmErr.message}`);
+            
+            if (isRateLimit) {
+                console.warn(`⚠️ Rate limit hit for key ${keyId}. Switching to next...`);
+                continue;
+            } else {
+                console.error(`⚠️ Enhancement failed with ${keyId}:`, llmErr.message);
+                // Also treat 500s or other errors as "move to next provider" in high-throughput scenarios
+                // Wait, if content was invalid JSON, maybe try another model? 
+                // Let's safe-fail to next key.
+                continue; 
+            }
+        }
+    }
+    
+    debugLog('❌ All API keys exhausted or failed.');
+    console.error('❌ FATAL: All API keys (Groq + OpenRouter) exhausted.');
+    return null;
 }
 
 // ========================================================================
@@ -894,6 +992,12 @@ exports.bulkProcessFromR2 = async (req, res) => {
                 let data = aiResponse.data;
                 console.log(`${progress} ✅ AI extracted: FIR#${data.fir_number}, Severity: ${data.severity}`);
 
+                // DEBUG LOGGING
+                console.log(`${progress} 🔍 Raw Text Length: ${data.raw_text ? data.raw_text.length : 'UNDEFINED'}`);
+                if (!data.raw_text) {
+                     console.error(`${progress} ❌ MISSING RAW TEXT! Skipping LLM analysis.`);
+                }
+
                 // Enhance with Llama-3
                 const enhancedData = await analyzeFIRText(data.raw_text);
                 if (enhancedData) {
@@ -902,6 +1006,8 @@ exports.bulkProcessFromR2 = async (req, res) => {
                     data.vehicles = Array.isArray(enhancedData.vehicles) ? enhancedData.vehicles : data.vehicles;
                     data.confidence_score = 0.95;
                     console.log(`${progress} ✨ Llama-3 enhanced`);
+                } else {
+                    console.error(`${progress} ⚠️ LLM returned null. Fallback used.`);
                 }
 
                 // --- FINAL SAFETY CHECK: Reject form headers as data ---

@@ -17,8 +17,17 @@ services:
       - R2_BUCKET_NAME=${R2_BUCKET_NAME}
       - GROQ_KEY_1=${GROQ_KEY_1}
       - GROQ_KEY_2=${GROQ_KEY_2}
+      - GROQ_KEY_3=${GROQ_KEY_3}
+      - GROQ_KEY_4=${GROQ_KEY_4}
+      - GROQ_KEY_5=${GROQ_KEY_5}
+      - GROQ_KEY_6=${GROQ_KEY_6}
+      - GROQ_KEY_7=${GROQ_KEY_7}
+      - GROQ_KEY_8=${GROQ_KEY_8}
+      - GROQ_API_KEY=${GROQ_API_KEY}
       - OPENROUTER_KEY_1=${OPENROUTER_KEY_1}
       - OPENROUTER_KEY_2=${OPENROUTER_KEY_2}
+      - OPENROUTER_KEY_3=${OPENROUTER_KEY_3}
+      - OPENROUTER_KEY_4=${OPENROUTER_KEY_4}
     depends_on:
       - ai-service
 
