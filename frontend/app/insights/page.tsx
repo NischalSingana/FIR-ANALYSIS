@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { RefreshCw, Shield, AlertTriangle, Lightbulb, UserCheck, TrendingUp } from 'lucide-react';
+import { RefreshCw, Shield, AlertTriangle, Lightbulb, UserCheck, TrendingUp, ChevronDown, ChevronUp } from 'lucide-react';
 import { API_BASE_URL } from "@/lib/api";
 
 interface AnalysisData {
@@ -242,10 +242,15 @@ function StatCard({ label, value, sub, color }: StatCardProps) {
 
 // Simple CSS Bar Chart Component
 function SimpleBarChart({ title, data, labelKey, color }: { title: string, data: { [key: string]: string | number; count: number }[], labelKey: string, color: 'cyan' | 'rose' | 'purple' }) {
+    const [showAll, setShowAll] = useState(false);
+    
     if (!data || data.length === 0) return null;
 
     const maxCount = Math.max(...data.map(d => d.count));
-    
+    const LIMIT = 8;
+    const displayedData = showAll ? data : data.slice(0, LIMIT);
+    const hiddenCount = data.length - LIMIT;
+
     const colors = {
         cyan: 'bg-cyan-500',
         rose: 'bg-rose-500',
@@ -253,25 +258,44 @@ function SimpleBarChart({ title, data, labelKey, color }: { title: string, data:
     };
 
     return (
-        <div className="glass p-6 rounded-2xl">
-             <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">{title}</h3>
-             <div className="space-y-3">
-                 {data.map((item, index) => {
+        <div className="glass p-6 rounded-2xl flex flex-col h-full transition-all duration-300">
+             <div className="flex justify-between items-center mb-4">
+                <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider">{title}</h3>
+                <span className="text-xs text-slate-500 bg-slate-800 px-2 py-1 rounded-md">{data.length} items</span>
+             </div>
+             
+             <div className="space-y-3 flex-1 overflow-hidden">
+                 {displayedData.map((item, index) => {
                      const percentage = maxCount > 0 ? (item.count / maxCount) * 100 : 0;
                      return (
-                         <div key={index} className="flex items-center gap-3 text-xs">
-                             <div className="w-24 text-slate-400 truncate text-right font-medium" title={String(item[labelKey])}>{item[labelKey]}</div>
+                         <div key={index} className="flex items-center gap-3 text-xs group">
+                             <div className="w-28 text-slate-400 truncate text-right font-medium group-hover:text-slate-200 transition-colors" title={String(item[labelKey])}>
+                                {item[labelKey]}
+                             </div>
                              <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
                                  <div 
                                     className={`h-full rounded-full transition-all duration-1000 ${colors[color]}`} 
                                     style={{ width: `${percentage}%` }}
                                  />
                              </div>
-                             <div className="w-8 text-white font-bold">{item.count}</div>
+                             <div className="w-8 text-white font-bold tabular-nums text-right">{item.count}</div>
                          </div>
                      );
                  })}
              </div>
+
+             {data.length > LIMIT && (
+                 <button 
+                    onClick={() => setShowAll(!showAll)}
+                    className="mt-4 w-full py-2 flex items-center justify-center gap-2 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-all border border-transparent hover:border-slate-700"
+                 >
+                    {showAll ? (
+                        <>Show Less <ChevronUp size={14} /></>
+                    ) : (
+                        <>View All (+{hiddenCount} more) <ChevronDown size={14} /></>
+                    )}
+                 </button>
+             )}
         </div>
     );
 }
