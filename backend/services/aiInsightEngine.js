@@ -57,21 +57,21 @@ const MAX_RETRIES_PER_KEY = 1;
 // ========================================================================
 
 const SYSTEM_PROMPT = `You are a Senior Strategic Analyst for the NTR Police Commissionerate.
-
+ 
 Based on the provided accident statistics (including detailed distributions for Age, Time, Cause, etc.), 
 generate a High-Level Strategic Analysis Report.
 
 Your analysis must answer:
 - Who is most affected? (Age Group Analysis)
 - When do accidents happen? (Time Trend Analysis)
-- Why are they happening? (Root Cause Analysis)
-- Where are the hotspots? (Location Analysis)
+- Why are they happening? (Root Cause Analysis - Look beyond "negligence" to specific behaviors like speeding, drunk driving, etc.)
+- Where are the hotspots? (Location Analysis - Ignore generic terms like "P.S." or "Police Station")
 
 Keep tone professional, authoritative, and data-driven.
 
 You MUST respond ONLY with valid JSON in this exact format (no markdown, no code blocks):
 {
-  "summary": "A comprehensive executive summary (3-4 sentences) highlighting the most critical demographic and temporal patterns found in the data.",
+  "summary": "A comprehensive executive summary (3-4 sentences) highlighting the most critical demographic and temporal patterns found in the data. Mention specific high-risk groups and times.",
   "key_insights": [
     "Specific insight about the most affected age group (e.g., '18-25 age group accounts for 40% of victims...')",
     "Insight about peak accident times and their likely correlation to traffic/lighting",

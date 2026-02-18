@@ -225,18 +225,34 @@ async function aggregateAccidentStats() {
       `- FIR ${a.fir_number} (${new Date(a.incident_date).toLocaleDateString()}): ${a.severity} accident at ${a.location || 'Unknown'}. Cause: ${a.cause || 'Unknown'}`
   ).join('\n');
 
-  // Helper to get top item safely
-  const getTop = (res) => res.rows[0] ? res.rows[0] : null;
+  // Helper to get top item safely with filtering
+  const getTopFiltered = (res, blacklist = []) => {
+    if (!res.rows || res.rows.length === 0) return 'Unknown';
+    const valid = res.rows.find(r => {
+      const val = Object.values(r)[0]; // Assumes query returns { value, count }
+      if (!val || typeof val !== 'string') return false;
+      if (val.length > 60) return false; // Reject long garbage strings
+      return !blacklist.some(b => val.toLowerCase().includes(b.toLowerCase()));
+    });
+    return valid ? Object.values(valid)[0] : (res.rows[0] ? Object.values(res.rows[0])[0] : 'Unknown');
+  };
+
+  const CAUSE_BLACKLIST = [
+    'negligent', 'rash', 'driving', 'unknown', 'other', 'accident',
+    'action taken', 'investigation', 'registered', 'offence', 'commission',
+    'delay', 'reporting', 'complainant', 'informant'
+  ];
+  const LOCATION_BLACKLIST = ['p.s.', 'police', 'station', 'ntr', 'district', 'unknown', 'road', 'near'];
 
   return {
     total_accidents: parseInt(totalResult.rows[0]?.total) || 0,
     
-    // Top-level stats (Backward Compatibility)
-    most_common_cause: getTop(causeResult)?.cause || 'Unknown',
-    high_risk_age_group: getTop(ageResult)?.age_group || 'Unknown',
-    peak_time: getTop(timeResult)?.time_slot || 'Unknown',
-    hotspot_location: getTop(locationResult)?.area || 'Unknown',
-    most_risky_vehicle: getTop(vehicleResult)?.vehicle_type || 'Unknown',
+    // Top-level stats (Filtered for Quality)
+    most_common_cause: getTopFiltered(causeResult, CAUSE_BLACKLIST),
+    high_risk_age_group: getTopFiltered(ageResult, ['unknown']),
+    peak_time: getTopFiltered(timeResult, ['unknown']),
+    hotspot_location: getTopFiltered(locationResult, LOCATION_BLACKLIST),
+    most_risky_vehicle: getTopFiltered(vehicleResult, ['unknown']),
     fatality_percentage: parseFloat(fatalityResult.rows[0]?.fatality_pct) || 0,
 
     // Deep Dive Distributions

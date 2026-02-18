@@ -10,11 +10,13 @@ import {
   ShieldAlert, 
   Menu,
   X,
-  TrendingUp
+  TrendingUp,
+  Home
 } from "lucide-react";
 import { useState } from "react";
 
 const NAV_ITEMS = [
+  { label: "Home", href: "/", icon: Home },
   { label: "Dashboard", href: "/dashboard", icon: BarChart2 },
   { label: "Strategic Insights", href: "/insights", icon: ShieldAlert },
   { label: "Trends", href: "/trends", icon: TrendingUp },

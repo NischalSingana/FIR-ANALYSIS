@@ -35,6 +35,20 @@ export default function RootLayout({
           
           <div className="max-w-7xl mx-auto">
             {children}
+            
+            <footer className="mt-12 py-6 text-center text-slate-500 text-sm border-t border-slate-800">
+              <p>
+                Developed by{' '}
+                <a 
+                  href="https://www.linkedin.com/in/singananischal/" 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-indigo-400 hover:text-indigo-300 transition-colors"
+                >
+                  Nischal Singana
+                </a>
+              </p>
+            </footer>
           </div>
         </main>
       </body>
