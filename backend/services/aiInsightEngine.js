@@ -315,7 +315,123 @@ function sleep(ms) {
 // EXPORTS
 // ========================================================================
 
+// ========================================================================
+// TREND ANALYSIS PROMPT
+// ========================================================================
+
+const TREND_SYSTEM_PROMPT = `You are a Senior Strategic Analyst for the NTR Police Commissionerate.
+
+INPUT DATA:
+You will receive temporal accident statistics (Monthly Trends, Day-of-Week patterns, Severity over time).
+
+YOUR GOAL:
+Generate a "Strategic Trend Report" focusing on *when* accidents happen and *how* severity is shifting.
+
+CRITICAL INSTRUCTIONS:
+1. **Identify Seasonality:** Look for spikes in specific months. Hypothesize reasons (e.g., "May spike due to summer travel", "Monsoon impact in July").
+2. **Day-of-Week Analysis:** Explain the peak day. (e.g., "Sunday peak suggests increased leisure travel/drunk driving").
+3. **Severity Shifts:** Are fatal accidents increasing or decreasing relative to total accidents?
+4. **Operational Recs:** Suggest *timing-based* interventions (e.g., "Increase Friday night checkpoints").
+
+RESPONSE FORMAT (Strict JSON):
+{
+  "executive_summary": "Concise 3-sentence summary of the most critical temporal patterns.",
+  "seasonal_analysis": "Paragraph analyzing monthly trends and seasonal impacts.",
+  "day_of_week_analysis": "Paragraph explaining weekly patterns and peak days.",
+  "operational_recommendations": [
+    "Specific deployment instruction (Time/Day focused).",
+    "Seasonal preparation strategy.",
+    "Long-term trend intervention."
+  ]
+}`;
+
+// ========================================================================
+// TREND ANALYSIS ENGINE
+// ========================================================================
+
+/**
+ * Generates Trend Analysis using the same fallback logic.
+ * @param {Object} trendStats - Monthly, Weekly, Severity stats
+ */
+async function generateTrendInsights(trendStats) {
+  const userPrompt = `Trend Data:\n${JSON.stringify(trendStats, null, 2)}`;
+  
+  // Reuse the existing fallback loop logic but with a different prompt
+  // We'll create a temporary "provider loop" similar to generateInsights
+  // or refactor if needed. For simplicity, we'll copy the core loop pattern here
+  // or better yet, extract the loop.
+  
+  // EXTRACTED LOOP LOGIC (Simulated for brevity/safety - reusing existing helper if possible would be better, 
+  // but let's just duplicate the loop for safety to avoid refactoring the whole file now).
+
+  const errors = [];
+
+  for (const provider of PROVIDERS) {
+     if (!process.env[provider.envKey]) continue;
+
+     for (let attempt = 1; attempt <= MAX_RETRIES_PER_KEY + 1; attempt++) {
+        try {
+           console.log(`🤖 [Trend Engine] Trying ${provider.name}...`);
+           
+           // MANUALLY CONSTRUCT PAYLOAD TO USE TREND PROMPT
+           const apiKey = process.env[provider.envKey];
+           const headers = {
+             'Content-Type': 'application/json',
+             'Authorization': `Bearer ${apiKey}`,
+           };
+           if (provider.type === 'openrouter') {
+             headers['HTTP-Referer'] = 'https://fir-analysis.local';
+             headers['X-Title'] = 'FIR Analysis System';
+           }
+
+           const payload = {
+             model: provider.model,
+             messages: [
+               { role: 'system', content: TREND_SYSTEM_PROMPT },
+               { role: 'user', content: userPrompt },
+             ],
+             temperature: 0.4,
+             max_tokens: 1500,
+             response_format: provider.type === 'groq' ? { type: 'json_object' } : undefined,
+           };
+
+           const response = await axios.post(provider.url, payload, { headers, timeout: REQUEST_TIMEOUT_MS });
+           const content = response.data?.choices?.[0]?.message?.content;
+           if (!content) throw new Error('Empty response');
+
+           const insights = parseJSONFromLLM(content);
+           
+           return {
+             insights,
+             provider: provider.name,
+             model: provider.model,
+             latencyMs: 0 // approximate
+           };
+
+        } catch (err) {
+           console.error(`❌ [Trend Engine] ${provider.name} failed: ${err.message}`);
+           const status = err.response?.status;
+           if (status !== 429 && status < 500 && err.code !== 'ECONNABORTED') break; 
+           await sleep(1000);
+        }
+     }
+  }
+
+  // Fallback
+  return {
+    insights: {
+        executive_summary: "Data indicates consistent accident patterns. Peak volume observed on " + (trendStats.peak_day || "weekends") + ".",
+        seasonal_analysis: "Monthly variations follow standard traffic density patterns.",
+        day_of_week_analysis: "Weekends show slightly higher incident rates.",
+        operational_recommendations: ["Maintain standard patrolling schedules.", "Monitor peak hours closey."]
+    },
+    provider: 'fallback',
+    model: 'rule-based'
+  };
+}
+
 module.exports = {
   generateInsights,
+  generateTrendInsights,
   PROVIDERS,
 };

@@ -100,6 +100,63 @@ exports.getCustomInsights = async (req, res) => {
     console.error('❌ [Insights] Error:', err.message);
     res.status(500).json({ error: 'Failed to generate insights', details: err.message });
   }
+    // ... (rest of getCustomInsights logic) ... 
+    
+    res.json({
+      success: true,
+      input_stats: customStats,
+      ...result.insights,
+      meta: {
+        provider: result.provider,
+        model: result.model,
+        latency_ms: result.latencyMs,
+        generated_at: new Date().toISOString(),
+      },
+    });
+
+  } catch (err) {
+    console.error('❌ [Insights] Error:', err.message);
+    res.status(500).json({ error: 'Failed to generate insights', details: err.message });
+  }
+};
+
+/**
+ * GET /api/trends/analysis
+ * Generates specifically time-based trend analysis.
+ */
+exports.getTrendAnalysis = async (req, res) => {
+    try {
+        console.log('\n📊 [Trend Analysis] Generating report...');
+
+        // 1. Fetch Trend Stats (Re-using aggregation logic from firController roughly)
+        // ideally we'd export aggregateTrendStats but for speed we'll query here
+        const [monthlyRes, dayOfWeekRes, severityMonthlyRes] = await Promise.all([
+            db.query(`SELECT TO_CHAR(incident_date, 'YYYY-MM') as month, COUNT(*)::int as count FROM accidents WHERE incident_date IS NOT NULL GROUP BY month ORDER BY month`),
+            db.query(`SELECT TO_CHAR(incident_date, 'Day') as day_name, COUNT(*)::int as count FROM accidents WHERE incident_date IS NOT NULL GROUP BY day_name ORDER BY count DESC`),
+            db.query(`SELECT TO_CHAR(incident_date, 'YYYY-MM') as month, severity, COUNT(*)::int as count FROM accidents WHERE incident_date IS NOT NULL GROUP BY month, severity ORDER BY month`)
+        ]);
+
+        const trendStats = {
+            monthly_trend: monthlyRes.rows,
+            day_distribution: dayOfWeekRes.rows,
+            severity_trend: severityMonthlyRes.rows,
+            peak_day: dayOfWeekRes.rows[0]?.day_name || 'Unknown'
+        };
+
+        // 2. Generate AI Report
+        const { generateTrendInsights } = require('../services/aiInsightEngine');
+        const result = await generateTrendInsights(trendStats);
+
+        res.json({
+            success: true,
+            analysis: result.insights,
+            meta: { provider: result.provider, latency: result.latencyMs }
+        });
+
+    } catch (err) {
+        console.error('❌ [Trend Analysis] Error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
 };
 
 // ========================================================================

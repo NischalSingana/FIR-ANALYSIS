@@ -36,6 +36,7 @@ router.get('/trends', firController.getTrends);
 router.get('/insights', insightsController.getInsights);
 router.post('/insights/custom', insightsController.getCustomInsights);
 router.get('/insights/history', insightsController.getInsightsHistory);
+router.get('/trends/analysis', insightsController.getTrendAnalysis);
 
 // ================ Map & Geocoding ================
 router.get('/map/locations', mapController.getMapLocations);

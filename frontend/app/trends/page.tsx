@@ -37,8 +37,13 @@ interface TrendsData {
 }
 
 export default function TrendsPage() {
+    // State Definitions
     const [data, setData] = useState<TrendsData | null>(null);
     const [loading, setLoading] = useState(true);
+    
+    // AI Analysis State
+    const [analysis, setAnalysis] = useState<any>(null);
+    const [analyzing, setAnalyzing] = useState(false);
 
     useEffect(() => {
         fetch(`${API_BASE_URL}/trends`)
@@ -52,6 +57,21 @@ export default function TrendsPage() {
                 setLoading(false);
             });
     }, []);
+
+    const generateAnalysis = async () => {
+        setAnalyzing(true);
+        try {
+            const res = await fetch(`${API_BASE_URL}/trends/analysis`);
+            const result = await res.json();
+            if (result.success) {
+                setAnalysis(result.analysis);
+            }
+        } catch (e) {
+            console.error(e);
+        } finally {
+            setAnalyzing(false);
+        }
+    };
 
     if (loading) {
         return (
@@ -81,22 +101,90 @@ export default function TrendsPage() {
         ? dayData.reduce((min, d) => d.count < min.count ? d : min, dayData[0])
         : null;
 
-    const DAY_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#8b5cf6', '#ec4899'];
+    // Professional Monochromatic Color Palette (Slate/Blue/Red)
+    const DAY_COLORS = ['#334155', '#334155', '#334155', '#334155', '#334155', '#334155', '#334155'];
+    
+    // Highlight Peak Day
+    if (dayData.length > 0) {
+        const peakIndex = dayData.findIndex(d => d.name.trim() === peakDay?.name.trim());
+        if (peakIndex !== -1) DAY_COLORS[peakIndex] = '#ef4444'; // Red for danger
+    }
 
     return (
-        <div className="space-y-8">
-            {/* Header */}
-            <div>
-                <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-slate-400 flex items-center gap-3">
-                    <TrendingUp className="text-indigo-500" /> Trend Analysis
-                </h1>
-                <p className="text-slate-400 mt-1">Comprehensive time-based accident pattern analysis</p>
+        <div className="space-y-8 pb-12">
+            {/* Header & Actions */}
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div>
+                    <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-indigo-300 flex items-center gap-3">
+                        <TrendingUp className="text-indigo-400" /> Trend Analysis
+                    </h1>
+                    <p className="text-slate-400 mt-1">Deep temporal accident pattern recognition</p>
+                </div>
+                <button 
+                    onClick={generateAnalysis}
+                    disabled={analyzing}
+                    className={`flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-lg shadow-indigo-500/20 transition-all ${analyzing ? 'opacity-70 cursor-wait' : ''}`}
+                >
+                    {analyzing ? (
+                        <>
+                            <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            Analyzing...
+                        </>
+                    ) : (
+                        <>
+                            <BarChart2 size={18} />
+                            Generate Deep Analysis
+                        </>
+                    )}
+                </button>
             </div>
+
+            {/* AI ANALYSIS REPORT (Conditionally Rendered) */}
+            {analysis && (
+                <div className="glass p-8 rounded-2xl border border-indigo-500/30 bg-indigo-900/10 animate-in fade-in slide-in-from-top-4">
+                    <h2 className="text-xl font-bold text-indigo-300 mb-6 flex items-center gap-3">
+                        <Layers size={24} /> Strategic Temporal Report
+                    </h2>
+                    
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                        {/* Summary & Seasonality */}
+                        <div className="space-y-6">
+                            <div className="bg-slate-900/50 p-6 rounded-xl border border-slate-700">
+                                <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">Executive Summary</h3>
+                                <p className="text-slate-300 leading-relaxed">{analysis.executive_summary}</p>
+                            </div>
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">Seasonal Impact</h3>
+                                <p className="text-slate-300 text-sm leading-relaxed">{analysis.seasonal_analysis}</p>
+                            </div>
+                        </div>
+
+                        {/* Weekly Pattern & Ops Recs */}
+                        <div className="space-y-6">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">Day-of-Week Pattern</h3>
+                                <p className="text-slate-300 text-sm leading-relaxed">{analysis.day_of_week_analysis}</p>
+                            </div>
+                            <div className="bg-emerald-900/10 border border-emerald-500/20 p-6 rounded-xl">
+                                <h3 className="text-sm font-bold text-emerald-400 uppercase tracking-wider mb-3">Operational Recommendations</h3>
+                                <ul className="space-y-3">
+                                    {analysis.operational_recommendations.map((rec: string, i: number) => (
+                                        <li key={i} className="flex gap-3 text-sm text-emerald-200">
+                                            <span className="text-emerald-500 font-bold">•</span>
+                                            {rec}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Summary Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {/* Month-over-Month Trend */}
-                <div className="bg-slate-900/50 backdrop-blur-md p-5 rounded-2xl border border-slate-800 shadow-xl">
+                <div className="glass p-5 rounded-2xl">
                     <div className="flex items-center justify-between mb-2">
                         <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Monthly Trend</p>
                         {trendDirection === 'up' ? (
@@ -117,14 +205,14 @@ export default function TrendsPage() {
                 </div>
 
                 {/* Peak Day */}
-                <div className="bg-slate-900/50 backdrop-blur-md p-5 rounded-2xl border border-slate-800 shadow-xl">
+                <div className="glass p-5 rounded-2xl">
                     <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Most Dangerous Day</p>
-                    <p className="text-2xl font-bold text-amber-400">{peakDay?.name || '—'}</p>
+                    <p className="text-2xl font-bold text-red-400">{peakDay?.name || '—'}</p>
                     <p className="text-xs text-slate-500 mt-1">{peakDay?.count || 0} accidents recorded</p>
                 </div>
 
                 {/* Safest Day */}
-                <div className="bg-slate-900/50 backdrop-blur-md p-5 rounded-2xl border border-slate-800 shadow-xl">
+                <div className="glass p-5 rounded-2xl">
                     <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Safest Day</p>
                     <p className="text-2xl font-bold text-emerald-400">{safestDay?.name || '—'}</p>
                     <p className="text-xs text-slate-500 mt-1">{safestDay?.count || 0} accidents recorded</p>
@@ -132,7 +220,7 @@ export default function TrendsPage() {
             </div>
 
             {/* Monthly Trend Area Chart */}
-            <div className="bg-slate-900/50 backdrop-blur-md p-6 rounded-2xl border border-slate-800 shadow-xl">
+            <div className="glass p-6 rounded-2xl">
                 <div className="flex items-center justify-between mb-6">
                     <div>
                         <h2 className="text-lg font-semibold text-slate-200 flex items-center gap-2">
@@ -175,14 +263,14 @@ export default function TrendsPage() {
             {/* Row: Day of Week + Severity Breakdown */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 {/* Day of Week */}
-                <div className="bg-slate-900/50 backdrop-blur-md p-6 rounded-2xl border border-slate-800 shadow-xl">
+                <div className="glass p-6 rounded-2xl">
                     <div className="flex items-center justify-between mb-6">
                         <div>
                             <h2 className="text-lg font-semibold text-slate-200 flex items-center gap-2">
-                                <BarChart2 size={18} className="text-purple-400" />
+                                <BarChart2 size={18} className="text-slate-400" />
                                 Day of Week
                             </h2>
-                            <p className="text-sm text-slate-500">Which days see the most accidents</p>
+                            <p className="text-sm text-slate-500">Weekly accident distribution</p>
                         </div>
                     </div>
                     <div className="h-[300px] w-full">
@@ -194,12 +282,13 @@ export default function TrendsPage() {
                                 <RechartsTooltip 
                                     contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px' }}
                                     itemStyle={{ color: '#e2e8f0' }}
+                                    cursor={{ fill: 'rgba(255,255,255,0.05)' }}
                                 />
                                 <Bar dataKey="count" name="Accidents" barSize={36} radius={[6, 6, 0, 0]}>
                                     {dayData.map((_entry, index) => (
                                         <Cell 
                                             key={`bar-${index}`}
-                                            fill={DAY_COLORS[index % DAY_COLORS.length]}
+                                            fill={DAY_COLORS[index]}
                                         />
                                     ))}
                                 </Bar>
@@ -209,7 +298,7 @@ export default function TrendsPage() {
                 </div>
 
                 {/* Severity Monthly Stacked */}
-                <div className="bg-slate-900/50 backdrop-blur-md p-6 rounded-2xl border border-slate-800 shadow-xl">
+                <div className="glass p-6 rounded-2xl">
                     <div className="flex items-center justify-between mb-6">
                         <div>
                             <h2 className="text-lg font-semibold text-slate-200 flex items-center gap-2">
