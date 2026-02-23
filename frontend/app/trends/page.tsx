@@ -21,7 +21,8 @@ import {
     Layers, 
     ArrowUp, 
     ArrowDown, 
-    Minus
+    Minus,
+    RefreshCw
 } from 'lucide-react';
 import { API_BASE_URL } from '@/lib/api';
 
@@ -36,32 +37,40 @@ interface TrendsData {
     }[];
 }
 
+interface TrendAnalysisResponse {
+    executive_summary?: string;
+    seasonal_analysis?: string;
+    day_of_week_analysis?: string;
+    operational_recommendations?: string[];
+}
+
 export default function TrendsPage() {
     // State Definitions
     const [data, setData] = useState<TrendsData | null>(null);
     const [loading, setLoading] = useState(true);
     
     // AI Analysis State
-    const [analysis, setAnalysis] = useState<any>(null);
+    const [analysis, setAnalysis] = useState<TrendAnalysisResponse | null>(null);
     const [analyzing, setAnalyzing] = useState(false);
 
-    useEffect(() => {
-        fetch(`${API_BASE_URL}/trends`)
-            .then(res => res.json())
-            .then(result => {
-                setData(result);
-                setLoading(false);
-            })
-            .catch(err => {
-                console.error(err);
-                setLoading(false);
-            });
-    }, []);
+    const fetchTrends = async () => {
+        setLoading(true);
+        try {
+            const res = await fetch(`${API_BASE_URL}/trends`);
+            const result = await res.json();
+            setData(result);
+        } catch (err) {
+            console.error(err);
+        } finally {
+            setLoading(false);
+        }
+    };
 
-    const generateAnalysis = async () => {
+    const generateAnalysis = async (forceRefresh = false) => {
         setAnalyzing(true);
         try {
-            const res = await fetch(`${API_BASE_URL}/trends/analysis`);
+            const url = forceRefresh ? `${API_BASE_URL}/trends/analysis?refresh=true` : `${API_BASE_URL}/trends/analysis`;
+            const res = await fetch(url);
             const result = await res.json();
             if (result.success) {
                 setAnalysis(result.analysis);
@@ -73,10 +82,16 @@ export default function TrendsPage() {
         }
     };
 
+    // Keep data fetching up-to-date
+    useEffect(() => {
+        fetchTrends();
+        generateAnalysis();
+    }, []);
+
     if (loading) {
         return (
-            <div className="flex items-center justify-center min-h-[60vh]">
-                <div className="w-12 h-12 border-4 border-slate-700 border-t-indigo-500 rounded-full animate-spin" />
+            <div className="min-h-screen bg-slate-900 flex items-center justify-center text-slate-400">
+                <RefreshCw className="animate-spin mb-4" size={40} />
             </div>
         );
     }
@@ -121,7 +136,7 @@ export default function TrendsPage() {
                     <p className="text-slate-400 mt-1">Deep temporal accident pattern recognition</p>
                 </div>
                 <button 
-                    onClick={generateAnalysis}
+                    onClick={() => generateAnalysis(true)}
                     disabled={analyzing}
                     className={`flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-lg shadow-indigo-500/20 transition-all ${analyzing ? 'opacity-70 cursor-wait' : ''}`}
                 >
@@ -168,7 +183,7 @@ export default function TrendsPage() {
                             <div className="bg-emerald-900/10 border border-emerald-500/20 p-6 rounded-xl">
                                 <h3 className="text-sm font-bold text-emerald-400 uppercase tracking-wider mb-3">Operational Recommendations</h3>
                                 <ul className="space-y-3">
-                                    {analysis.operational_recommendations.map((rec: string, i: number) => (
+                                    {analysis.operational_recommendations?.map((rec: string, i: number) => (
                                         <li key={i} className="flex gap-3 text-sm text-emerald-200">
                                             <span className="text-emerald-500 font-bold">•</span>
                                             {rec}

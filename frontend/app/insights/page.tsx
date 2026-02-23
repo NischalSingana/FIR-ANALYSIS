@@ -28,10 +28,12 @@ export default function InsightsPage() {
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const fetchInsights = async () => {
+    const fetchInsights = async (forceRefresh = false) => {
         setRefreshing(true);
+        if (!data) setLoading(true);
         try {
-            const res = await fetch(`${API_BASE_URL}/insights`);
+            const url = forceRefresh ? `${API_BASE_URL}/insights?refresh=true` : `${API_BASE_URL}/insights`;
+            const res = await fetch(url);
             const result = await res.json();
             if (result.success) {
                 setData({
@@ -76,7 +78,7 @@ export default function InsightsPage() {
                     <p className="text-red-500 text-xl font-bold">Analysis Failed</p>
                     <p className="text-slate-400">{error}</p>
                     <button 
-                        onClick={fetchInsights}
+                        onClick={() => fetchInsights()}
                         className="px-4 py-2 bg-blue-600 rounded-lg hover:bg-blue-700 text-white"
                     >
                         Retry Analysis
@@ -99,7 +101,7 @@ export default function InsightsPage() {
                         </p>
                     </div>
                     <button 
-                        onClick={fetchInsights} 
+                        onClick={() => fetchInsights(true)} 
                         disabled={refreshing}
                         className={`flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 border border-slate-700 hover:bg-slate-700 transition-colors shadow-lg ${refreshing ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
