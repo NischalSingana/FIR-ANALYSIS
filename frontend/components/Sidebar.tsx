@@ -11,7 +11,8 @@ import {
   Menu,
   X,
   TrendingUp,
-  Home
+  Home,
+  MapPin
 } from "lucide-react";
 import { useState } from "react";
 
@@ -20,6 +21,8 @@ const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard", icon: BarChart2 },
   { label: "Strategic Insights", href: "/insights", icon: ShieldAlert },
   { label: "Trends", href: "/trends", icon: TrendingUp },
+  { label: "SDPO Offices", href: "/jurisdictions", icon: Map },
+  { label: "Area Analysis", href: "/area-analysis", icon: MapPin },
   { label: "Accidents", href: "/accidents", icon: FileText },
   { label: "Hotspots Map", href: "/hotspots", icon: Map },
   { label: "Upload FIR", href: "/upload", icon: UploadCloud },
