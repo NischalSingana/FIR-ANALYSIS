@@ -22,8 +22,8 @@ interface AccidentMarker {
   address: string;
   area: string;
   city: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   victim_count: number;
   fatality_count: number;
   confidence_score: number;
@@ -124,7 +124,7 @@ export default function AreaAnalysisPage() {
   });
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/map/locations`)
+    fetch(`${API_BASE_URL}/map/locations?all=true`)
       .then(res => res.json())
       .then(data => {
         if (data && data.success) {
@@ -263,19 +263,23 @@ export default function AreaAnalysisPage() {
     });
   }, [selectedStation, allMarkers]);
 
+  const mappableMarkers = useMemo(() => {
+    return activeMarkers.filter(m => m.lat !== null && m.lng !== null);
+  }, [activeMarkers]);
+
   const mapCenter = useMemo(() => {
-    if (activeMarkers.length === 0) return { lat: 16.5062, lng: 80.6200 };
+    if (mappableMarkers.length === 0) return { lat: 16.5062, lng: 80.6200 };
     let latSum = 0;
     let lngSum = 0;
-    activeMarkers.forEach(m => {
-      latSum += m.lat;
-      lngSum += m.lng;
+    mappableMarkers.forEach(m => {
+      latSum += m.lat!;
+      lngSum += m.lng!;
     });
     return {
-      lat: latSum / activeMarkers.length,
-      lng: lngSum / activeMarkers.length
+      lat: latSum / mappableMarkers.length,
+      lng: lngSum / mappableMarkers.length
     };
-  }, [activeMarkers]);
+  }, [mappableMarkers]);
 
   const mapOptions = useMemo(() => ({
     styles: mapStyles,
@@ -404,14 +408,14 @@ export default function AreaAnalysisPage() {
               <GoogleMap
                 mapContainerStyle={{ width: "100%", height: "100%" }}
                 center={mapCenter}
-                zoom={activeMarkers.length === 0 ? 11 : 13}
+                zoom={mappableMarkers.length === 0 ? 11 : 13}
                 options={mapOptions}
                 onClick={() => setSelectedIncident(null)}
               >
-                {activeMarkers.map((marker) => (
+                {mappableMarkers.map((marker) => (
                   <MarkerF
                     key={marker.id}
-                    position={{ lat: marker.lat, lng: marker.lng }}
+                    position={{ lat: marker.lat!, lng: marker.lng! }}
                     onClick={() => setSelectedIncident(marker)}
                     icon={{
                       path: google.maps.SymbolPath.CIRCLE,
@@ -424,7 +428,7 @@ export default function AreaAnalysisPage() {
                   />
                 ))}
 
-                {selectedIncident && (
+                {selectedIncident && selectedIncident.lat && selectedIncident.lng && (
                   <InfoWindowF
                     position={{ lat: selectedIncident.lat, lng: selectedIncident.lng }}
                     onCloseClick={() => setSelectedIncident(null)}

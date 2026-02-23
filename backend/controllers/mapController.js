@@ -14,6 +14,9 @@ const axios = require('axios');
 // ========================================================================
 exports.getMapLocations = async (req, res) => {
   try {
+    const includeAll = req.query.all === 'true';
+    const coordFilter = includeAll ? '' : 'WHERE l.latitude IS NOT NULL AND l.longitude IS NOT NULL';
+
     const result = await db.query(`
       SELECT 
         a.id, a.fir_number, a.severity, a.cause, a.incident_date,
@@ -22,8 +25,8 @@ exports.getMapLocations = async (req, res) => {
         (SELECT COUNT(*) FROM victims v WHERE v.accident_id = a.id) as victim_count,
         (SELECT COUNT(*) FROM victims v WHERE v.accident_id = a.id AND v.is_fatality = true) as fatality_count
       FROM accidents a
-      INNER JOIN locations l ON l.accident_id = a.id
-      WHERE l.latitude IS NOT NULL AND l.longitude IS NOT NULL
+      LEFT JOIN locations l ON l.accident_id = a.id
+      ${coordFilter}
       ORDER BY a.created_at DESC
     `);
 
@@ -34,10 +37,10 @@ exports.getMapLocations = async (req, res) => {
       cause: row.cause,
       incident_date: row.incident_date,
       address: row.address,
-      area: row.area,
-      city: row.city,
-      lat: parseFloat(row.latitude),
-      lng: parseFloat(row.longitude),
+      area: row.area || '',
+      city: row.city || '',
+      lat: row.latitude ? parseFloat(row.latitude) : null,
+      lng: row.longitude ? parseFloat(row.longitude) : null,
       victim_count: parseInt(row.victim_count),
       fatality_count: parseInt(row.fatality_count),
       confidence_score: row.confidence_score,
@@ -46,7 +49,7 @@ exports.getMapLocations = async (req, res) => {
     res.json({
       success: true,
       count: markers.length,
-      center: { lat: 16.60, lng: 80.45 },  // NTR District center
+      center: { lat: 16.60, lng: 80.45 },
       data: markers,
     });
   } catch (err) {
