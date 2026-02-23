@@ -97,7 +97,7 @@ async function analyzeFIRText(text) {
                     "fir_number": "...",
                     "date_time": "DD/MM/YYYY HH:MM",
                     "cause": "Professional technical cause (e.g. Over-speeding, Rash driving, Brake failure). NOT A HEADER.",
-                    "severity": "Fatal/Grievous/Simple/Non-Injury",
+                    "severity": "Fatal/Grievous/Non-Fatal",
                     "location": { "address": "Detailed Landmark/Road", "area": "Village/Mandal", "city": "NTR District", "lat": numeric, "lng": numeric },
                     "victims": [{ "name": "Full Name (IMPORTANT)", "age": int, "gender": "...", "injury": "..." }],
                     "vehicles": [{ "type": "...", "number": "...", "driver_name": "Full Name" }],
@@ -222,6 +222,10 @@ exports.uploadFIR = async (req, res) => {
         let data = aiResponse.data;
         console.log(`✅ AI extracted (Basic): FIR#${data.fir_number}, Severity: ${data.severity}`);
 
+        if (data.fir_number === 'INVALID_FILE') {
+             return res.status(400).json({ error: 'Invalid file uploaded (appears to be an HTML error page, not a PDF).' });
+        }
+
         // Step 1.5: Enhance with Llama-3 (Groq) if raw_text is available
         const enhancedData = await analyzeFIRText(data.raw_text);
         
@@ -248,6 +252,45 @@ exports.uploadFIR = async (req, res) => {
             }
         }
 
+        // --- SEVERITY NORMALIZATION ---
+        // Ensure severity matches DB constraint: 'Fatal', 'Grievous', 'Non-Fatal', 'Unknown'
+        const validSeverities = ['Fatal', 'Grievous', 'Non-Fatal', 'Unknown'];
+        if (data.severity) {
+             const s = data.severity.toLowerCase();
+             if (s.includes('fatal') && !s.includes('non')) data.severity = 'Fatal';
+             else if (s.includes('grievous') || s.includes('serious')) data.severity = 'Grievous';
+             else if (s.includes('simple') || s.includes('minor') || s.includes('non-injury') || s.includes('no injury')) data.severity = 'Non-Fatal';
+             else if (!validSeverities.includes(data.severity)) data.severity = 'Unknown';
+        } else {
+             data.severity = 'Unknown';
+        }
+
+        // --- TRUNCATION SAFETY ---
+        if (data.fir_number && data.fir_number.length > 100) data.fir_number = data.fir_number.substring(0, 100);
+        if (data.location) {
+            if (data.location.city && data.location.city.length > 100) data.location.city = data.location.city.substring(0, 100);
+            if (data.location.area && data.location.area.length > 200) data.location.area = data.location.area.substring(0, 200);
+        }
+        if (data.victims) {
+            data.victims.forEach(v => {
+                if (v.injury && v.injury.length > 100) v.injury = v.injury.substring(0, 100);
+                if (v.name && v.name.length > 200) v.name = v.name.substring(0, 200);
+                // Sanitize Age
+                if (v.age) {
+                     const ageStr = String(v.age);
+                     const match = ageStr.match(/\d+/);
+                     if (match) v.age = parseInt(match[0]);
+                     else v.age = null;
+                }
+            });
+        }
+        if (data.vehicles) {
+            data.vehicles.forEach(v => {
+                if (v.type && v.type.length > 50) v.type = v.type.substring(0, 50);
+                if (v.number && v.number.length > 30) v.number = v.number.substring(0, 30);
+                if (v.driver_name && v.driver_name.length > 200) v.driver_name = v.driver_name.substring(0, 200);
+            });
+        }
 
         // Step 2: Upload PDF to Cloudflare R2
         let pdfUrl = filePath;
@@ -1007,6 +1050,13 @@ exports.bulkProcessFromR2 = async (req, res) => {
                      console.error(`${progress} ❌ MISSING RAW TEXT! Skipping LLM analysis.`);
                 }
 
+                if (data.fir_number === 'INVALID_FILE') {
+                    console.error(`${progress} ❌ Invalid file detected (HTML/Error Page). Skipping.`);
+                    results.failed++;
+                    results.errors.push({ file: file.key, error: 'Invalid file (HTML/Error Page)' });
+                    continue; // Skip without saving
+                }
+
                 // Enhance with Llama-3
                 const enhancedData = await analyzeFIRText(data.raw_text);
                 if (enhancedData) {
@@ -1017,6 +1067,46 @@ exports.bulkProcessFromR2 = async (req, res) => {
                     console.log(`${progress} ✨ Llama-3 enhanced`);
                 } else {
                     console.error(`${progress} ⚠️ LLM returned null. Fallback used.`);
+                }
+
+                // --- SEVERITY NORMALIZATION (BULK) ---
+                const validSeverities = ['Fatal', 'Grievous', 'Non-Fatal', 'Unknown'];
+                if (data.severity) {
+                     const s = data.severity.toLowerCase();
+                     if (s.includes('fatal') && !s.includes('non')) data.severity = 'Fatal';
+                     else if (s.includes('grievous') || s.includes('serious')) data.severity = 'Grievous';
+                     else if (s.includes('simple') || s.includes('minor') || s.includes('non-injury') || s.includes('no injury')) data.severity = 'Non-Fatal';
+                     else if (!validSeverities.includes(data.severity)) data.severity = 'Unknown';
+                } else {
+                     data.severity = 'Unknown';
+                }
+
+                // --- TRUNCATION SAFETY ---
+                // Ensure strings fit in DB columns
+                if (data.fir_number && data.fir_number.length > 100) data.fir_number = data.fir_number.substring(0, 100);
+                if (data.location) {
+                    if (data.location.city && data.location.city.length > 100) data.location.city = data.location.city.substring(0, 100);
+                    if (data.location.area && data.location.area.length > 200) data.location.area = data.location.area.substring(0, 200);
+                }
+                if (data.victims) {
+                    data.victims.forEach(v => {
+                        if (v.injury && v.injury.length > 100) v.injury = v.injury.substring(0, 100);
+                        if (v.name && v.name.length > 200) v.name = v.name.substring(0, 200);
+                        // Sanitize Age
+                        if (v.age) {
+                             const ageStr = String(v.age);
+                             const match = ageStr.match(/\d+/);
+                             if (match) v.age = parseInt(match[0]);
+                             else v.age = null;
+                        }
+                    });
+                }
+                if (data.vehicles) {
+                    data.vehicles.forEach(v => {
+                        if (v.type && v.type.length > 50) v.type = v.type.substring(0, 50);
+                        if (v.number && v.number.length > 30) v.number = v.number.substring(0, 30);
+                        if (v.driver_name && v.driver_name.length > 200) v.driver_name = v.driver_name.substring(0, 200);
+                    });
                 }
 
                 // --- FINAL SAFETY CHECK: Reject form headers as data ---
@@ -1144,7 +1234,9 @@ exports.bulkProcessFromR2 = async (req, res) => {
             } catch (fileErr) {
                 results.failed++;
                 results.errors.push({ file: file.key, error: fileErr.message });
-                console.error(`${progress} ❌ Failed: ${fileErr.message}`);
+                console.error(`${progress} ❌ Failed: ${fileErr.message || fileErr}`);
+                if (fileErr.response) console.error('   Response:', fileErr.response.data);
+                if (fileErr.code) console.error('   Code:', fileErr.code);
             }
         }
 
