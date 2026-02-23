@@ -457,7 +457,7 @@ export default function AreaAnalysisPage() {
             {loadingData && (
                 <div className="flex flex-col items-center justify-center py-16 text-slate-400 glass rounded-2xl">
                     <RefreshCw className="animate-spin mb-4 text-teal-500" size={40} />
-                    <p className="text-lg">Compiling localized AI report for <strong className="text-white">{selectedStation}</strong>...</p>
+                    <p className="text-lg">Generating AI analysis report for <strong className="text-white">{selectedStation}</strong>...</p>
                 </div>
             )}
 

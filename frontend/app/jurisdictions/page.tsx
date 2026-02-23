@@ -233,7 +233,7 @@ export default function JurisdictionsPage() {
             {loadingData && (
                 <div className="flex flex-col items-center justify-center py-20 text-slate-400">
                     <RefreshCw className="animate-spin mb-4 text-indigo-500" size={40} />
-                    <p className="text-lg">Compiling localized AI report for <strong className="text-white">{selectedArea}</strong>...</p>
+                    <p className="text-lg">Generating AI analysis report for <strong className="text-white">{selectedArea}</strong>...</p>
                 </div>
             )}
 
