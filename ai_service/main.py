@@ -171,6 +171,20 @@ async def process_fir(file: UploadFile = File(...)):
         print(f"\n📝 Total extracted text ({len(text)} chars):")
         print(f"   Preview: {text[:300]}...")
 
+        # HTML Check
+        if "<!doctype html" in text.lower() or "<html" in text.lower():
+             print("❌ HTML/Error Page detected instead of FIR PDF. Skipping.")
+             return FIRData(
+                fir_number="INVALID_FILE",
+                date_time="UNKNOWN",
+                cause="Corrupt File (HTML/Error Page)",
+                severity="Unknown",
+                location=Location(address="Unknown", city="Vijayawada"),
+                victims=[],
+                vehicles=[],
+                confidence_score=0.0
+            )
+
         # ===== Step 2: Language Detection & Translation =====
         if HAS_TRANSLATOR:
             try:

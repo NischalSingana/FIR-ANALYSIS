@@ -15,7 +15,37 @@ const { generateInsights } = require('../services/aiInsightEngine');
  */
 exports.getInsights = async (req, res) => {
   try {
+    const forceRefresh = req.query.refresh === 'true';
+
     console.log('\n📊 [Insights] Aggregating accident statistics from database...');
+
+    let currentMaxId = 0;
+    try {
+        const maxIdRes = await db.query('SELECT MAX(id) as max_id FROM accidents');
+        currentMaxId = parseInt(maxIdRes.rows[0]?.max_id) || 0;
+
+        if (!forceRefresh) {
+            const cacheRes = await db.query(
+                'SELECT data, last_accident_id FROM ai_analysis_cache WHERE analysis_type = $1 AND identifier = $2',
+                ['global_insights', 'all']
+            );
+            if (cacheRes.rows.length > 0) {
+                const cacheRow = cacheRes.rows[0];
+                if (cacheRow.last_accident_id >= currentMaxId) {
+                    console.log(`⚡ [Insights] Cache Hit! Serving Instant Response`);
+                    return res.json(cacheRow.data);
+                } else {
+                    console.log(`⏱️ [Insights] Cache Stale! New FIRs found. Regenerating...`);
+                }
+            } else {
+                console.log(`⏱️ [Insights] Cache Miss! Generating for first time...`);
+            }
+        } else {
+            console.log(`🔄 [Insights] Force Refresh requested by frontend.`);
+        }
+    } catch (dbErr) {
+        console.warn('⚠️ [Insights] Failed to read cache, proceeding normally:', dbErr.message);
+    }
 
     // -------- Aggregate statistics from DB --------
     const stats = await aggregateAccidentStats();
@@ -27,7 +57,19 @@ exports.getInsights = async (req, res) => {
 
     console.log(`✅ [Insights] Generated via: ${result.provider} (${result.latencyMs}ms)`);
 
-    // -------- Cache insights in database --------
+    const responsePayload = {
+      success: true,
+      input_stats: stats,
+      ...result.insights,
+      meta: {
+        provider: result.provider,
+        model: result.model,
+        latency_ms: result.latencyMs,
+        generated_at: new Date().toISOString(),
+      },
+    };
+
+    // -------- Cache insights in database (both old ai_insights log AND new cache) --------
     try {
       await db.query(`
         INSERT INTO ai_insights (input_stats, summary, key_insights, policy_recs, public_tips, provider, model, latency_ms)
@@ -42,22 +84,23 @@ exports.getInsights = async (req, res) => {
         result.model,
         result.latencyMs,
       ]);
+
+      await db.query(`
+          INSERT INTO ai_analysis_cache (analysis_type, identifier, last_accident_id, data, updated_at)
+          VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+          ON CONFLICT (analysis_type, identifier)
+          DO UPDATE SET 
+              data = EXCLUDED.data,
+              last_accident_id = EXCLUDED.last_accident_id,
+              updated_at = EXCLUDED.updated_at
+      `, ['global_insights', 'all', currentMaxId, JSON.stringify(responsePayload)]);
+
       console.log('💾 [Insights] Cached to database');
     } catch (cacheErr) {
       console.warn('⚠️ [Insights] Cache save failed:', cacheErr.message);
     }
 
-    res.json({
-      success: true,
-      input_stats: stats,
-      ...result.insights,
-      meta: {
-        provider: result.provider,
-        model: result.model,
-        latency_ms: result.latencyMs,
-        generated_at: new Date().toISOString(),
-      },
-    });
+    res.json(responsePayload);
 
   } catch (err) {
     console.error('❌ [Insights] Error:', err.message);
@@ -108,7 +151,36 @@ exports.getCustomInsights = async (req, res) => {
  */
 exports.getTrendAnalysis = async (req, res) => {
     try {
+        const forceRefresh = req.query.refresh === 'true';
         console.log('\n📊 [Trend Analysis] Generating report...');
+
+        let currentMaxId = 0;
+        try {
+            const maxIdRes = await db.query('SELECT MAX(id) as max_id FROM accidents');
+            currentMaxId = parseInt(maxIdRes.rows[0]?.max_id) || 0;
+
+            if (!forceRefresh) {
+                const cacheRes = await db.query(
+                    'SELECT data, last_accident_id FROM ai_analysis_cache WHERE analysis_type = $1 AND identifier = $2',
+                    ['trends', 'all']
+                );
+                if (cacheRes.rows.length > 0) {
+                    const cacheRow = cacheRes.rows[0];
+                    if (cacheRow.last_accident_id >= currentMaxId) {
+                        console.log(`⚡ [Trend Analysis] Cache Hit! Serving Instant Response`);
+                        return res.json(cacheRow.data);
+                    } else {
+                        console.log(`⏱️ [Trend Analysis] Cache Stale! New FIRs found. Regenerating...`);
+                    }
+                } else {
+                    console.log(`⏱️ [Trend Analysis] Cache Miss! Generating for first time...`);
+                }
+            } else {
+                console.log(`🔄 [Trend Analysis] Force Refresh requested by frontend.`);
+            }
+        } catch (dbErr) {
+            console.warn('⚠️ [Trend Analysis] Failed to read cache, proceeding normally:', dbErr.message);
+        }
 
         // 1. Fetch Trend Stats (Re-using aggregation logic from firController roughly)
         // ideally we'd export aggregateTrendStats but for speed we'll query here
@@ -129,11 +201,28 @@ exports.getTrendAnalysis = async (req, res) => {
         const { generateTrendInsights } = require('../services/aiInsightEngine');
         const result = await generateTrendInsights(trendStats);
 
-        res.json({
+        const responsePayload = {
             success: true,
             analysis: result.insights,
             meta: { provider: result.provider, latency: result.latencyMs }
-        });
+        };
+
+        try {
+            await db.query(`
+                INSERT INTO ai_analysis_cache (analysis_type, identifier, last_accident_id, data, updated_at)
+                VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+                ON CONFLICT (analysis_type, identifier)
+                DO UPDATE SET 
+                    data = EXCLUDED.data,
+                    last_accident_id = EXCLUDED.last_accident_id,
+                    updated_at = EXCLUDED.updated_at
+            `, ['trends', 'all', currentMaxId, JSON.stringify(responsePayload)]);
+            console.log(`💾 [Trend Analysis] Successfully cached AI response.`);
+        } catch (cacheWriteErr) {
+            console.warn(`⚠️ [Trend Analysis] Failed to write to cache:`, cacheWriteErr.message);
+        }
+
+        res.json(responsePayload);
 
     } catch (err) {
         console.error('❌ [Trend Analysis] Error:', err.message);

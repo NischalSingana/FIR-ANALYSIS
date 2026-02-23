@@ -430,8 +430,125 @@ async function generateTrendInsights(trendStats) {
   };
 }
 
+// ========================================================================
+// JURISDICTION ANALYSIS PROMPT
+// ========================================================================
+
+const JURISDICTION_SYSTEM_PROMPT = `You are a Senior Strategic Analyst for the NTR Police Commissionerate.
+
+INPUT DATA:
+You will receive accident statistics SPECIFIC to a single jurisdiction/area.
+
+YOUR GOAL:
+Generate a "Jurisdiction Strategic Report" focusing on local, area-specific issues and hyper-local solutions.
+
+CRITICAL INSTRUCTIONS:
+1. **Local Context:** Always refer to the specific area by name in the summary.
+2. **Hyper-Local Threats:** Focus on the specific roads, vehicles, and demographics that cause issues in THIS specific area.
+3. **Targeted Deployment:** Recommend police deployments and engineering fixes that make sense at a neighborhood/mandal level.
+
+RESPONSE FORMAT (Strict JSON):
+{
+  "summary": "Concise 3-sentence summary of the jurisdiction's specific risk profile.",
+  "key_insights": [
+    "Insight 1 (Local behavior/infrastructure issue)",
+    "Insight 2 (Specific demographic/vehicle threat)",
+    "Insight 3 (Timing pattern)"
+  ],
+  "policy_recommendations": [
+    "Hyper-local engineering fix (e.g. speed breakers on X road).",
+    "Specific local enforcement drive.",
+    "Community engagement action."
+  ]
+}`;
+
+// ========================================================================
+// JURISDICTION ANALYSIS ENGINE
+// ========================================================================
+
+/**
+ * Generates Jurisdiction Analysis using the fallback logic.
+ * @param {Object} stats - Area stats
+ * @param {string} areaName - Name of area
+ */
+async function generateJurisdictionInsights(stats, areaName) {
+  const userPrompt = `Jurisdiction: ${areaName}\nData:\n${JSON.stringify(stats, null, 2)}`;
+  
+  const errors = [];
+
+  for (const provider of PROVIDERS) {
+     if (!process.env[provider.envKey]) continue;
+
+     for (let attempt = 1; attempt <= MAX_RETRIES_PER_KEY + 1; attempt++) {
+        try {
+           console.log(`🤖 [Jurisdiction Engine] Trying ${provider.name}...`);
+           
+           const apiKey = process.env[provider.envKey];
+           const headers = {
+             'Content-Type': 'application/json',
+             'Authorization': `Bearer ${apiKey}`,
+           };
+           if (provider.type === 'openrouter') {
+             headers['HTTP-Referer'] = 'https://fir-analysis.local';
+             headers['X-Title'] = 'FIR Analysis System';
+           }
+
+           const payload = {
+             model: provider.model,
+             messages: [
+               { role: 'system', content: JURISDICTION_SYSTEM_PROMPT },
+               { role: 'user', content: userPrompt },
+             ],
+             temperature: 0.4,
+             max_tokens: 1500,
+             response_format: provider.type === 'groq' ? { type: 'json_object' } : undefined,
+           };
+
+           const response = await axios.post(provider.url, payload, { headers, timeout: REQUEST_TIMEOUT_MS });
+           const content = response.data?.choices?.[0]?.message?.content;
+           if (!content) throw new Error('Empty response');
+
+           const insights = parseJSONFromLLM(content);
+           
+           return {
+             insights,
+             provider: provider.name,
+             model: provider.model,
+             latencyMs: 0
+           };
+
+        } catch (err) {
+           console.error(`❌ [Jurisdiction Engine] ${provider.name} failed: ${err.message}`);
+           const status = err.response?.status;
+           if (status !== 429 && status < 500 && err.code !== 'ECONNABORTED') break; 
+           await sleep(1000);
+        }
+     }
+  }
+
+  // Fallback
+  return {
+    insights: {
+        summary: `Analysis for ${areaName} indicates significant accident patterns, primarily late at night or early morning. Enforcement is required on key stretch roads.`,
+        key_insights: [
+           `The primary cause observed in this jurisdiction is ${stats.most_common_cause || 'negligent driving'}.`,
+           `The most vulnerable demographic is the ${stats.high_risk_age_group || '18-25'} age group.`,
+           `Accidents peak during ${stats.peak_time || 'night hours'}.`
+        ],
+        policy_recommendations: [
+           `Increase nighttime patrolling in ${areaName}.`,
+           `Engage local community leaders for awareness programs.`,
+           `Identify and rectify blackspots causing frequent collisions.`
+        ]
+    },
+    provider: 'fallback',
+    model: 'rule-based'
+  };
+}
+
 module.exports = {
   generateInsights,
   generateTrendInsights,
+  generateJurisdictionInsights,
   PROVIDERS,
 };
