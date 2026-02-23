@@ -34,6 +34,7 @@ export default function LoginPage() {
             if (data.success) {
                 Cookies.set('auth_token', data.token, { expires: 1 });
                 localStorage.setItem('auth_token', data.token);
+                localStorage.setItem('username', data.user?.username || username);
 
                 window.location.href = '/dashboard';
             } else {

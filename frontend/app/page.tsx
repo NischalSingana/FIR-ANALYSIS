@@ -9,8 +9,10 @@ import {
   ArrowRight,
   Brain,
   Shield,
-  Users
+  Users,
+  LogOut
 } from 'lucide-react';
+import Cookies from 'js-cookie';
 import { API_BASE_URL } from '@/lib/api';
 
 function AnimatedCounter({ target, suffix = '' }: { target: number; suffix?: string }) {
@@ -44,12 +46,18 @@ function AnimatedCounter({ target, suffix = '' }: { target: number; suffix?: str
 
 export default function Home() {
     const [stats, setStats] = useState<{ total_accidents: number; total_victims: number; avg_confidence: number } | null>(null);
+    const [loggedInUser, setLoggedInUser] = useState<string | null>(null);
 
     useEffect(() => {
         fetch(`${API_BASE_URL}/stats`)
             .then(res => res.json())
             .then(data => setStats(data))
             .catch(() => {});
+
+        const token = Cookies.get('auth_token');
+        if (token) {
+            setLoggedInUser(localStorage.getItem('username') || 'User');
+        }
     }, []);
 
     return (
@@ -59,15 +67,41 @@ export default function Home() {
             <div className="absolute bottom-0 -right-20 w-80 h-80 bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none" />
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-purple-500/5 rounded-full blur-[150px] pointer-events-none" />
 
-            {/* Top Right Login Button */}
-            <div className="absolute top-6 right-8 z-50">
-                <Link 
-                    href="/login" 
-                    className="flex items-center gap-2 px-5 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-lg font-medium border border-slate-700 backdrop-blur-md transition-all shadow-lg hover:shadow-indigo-500/20 active:scale-95"
-                >
-                    <Shield size={16} className="text-indigo-400" />
-                    Secure Login
-                </Link>
+            {/* Top Right Auth Area */}
+            <div className="absolute top-6 right-8 z-50 flex items-center gap-3">
+                {loggedInUser ? (
+                    <>
+                        <Link
+                            href="/dashboard"
+                            className="flex items-center gap-2 px-5 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-lg font-medium border border-slate-700 backdrop-blur-md transition-all shadow-lg hover:shadow-indigo-500/20 active:scale-95"
+                        >
+                            <div className="w-6 h-6 bg-indigo-500 rounded-full flex items-center justify-center text-xs font-bold text-white uppercase">
+                                {loggedInUser.charAt(0)}
+                            </div>
+                            {loggedInUser}
+                        </Link>
+                        <button
+                            onClick={() => {
+                                Cookies.remove('auth_token');
+                                localStorage.removeItem('auth_token');
+                                localStorage.removeItem('username');
+                                window.location.reload();
+                            }}
+                            className="flex items-center gap-2 px-4 py-2.5 bg-slate-800/80 hover:bg-red-900/60 text-slate-400 hover:text-red-300 rounded-lg font-medium border border-slate-700 hover:border-red-700/50 backdrop-blur-md transition-all active:scale-95"
+                            title="Logout"
+                        >
+                            <LogOut size={16} />
+                        </button>
+                    </>
+                ) : (
+                    <Link 
+                        href="/login" 
+                        className="flex items-center gap-2 px-5 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-lg font-medium border border-slate-700 backdrop-blur-md transition-all shadow-lg hover:shadow-indigo-500/20 active:scale-95"
+                    >
+                        <Shield size={16} className="text-indigo-400" />
+                        Secure Login
+                    </Link>
+                )}
             </div>
 
             <div className="relative z-10 space-y-6 max-w-4xl px-4 mt-16">

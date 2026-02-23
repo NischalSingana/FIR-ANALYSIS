@@ -12,9 +12,11 @@ import {
   X,
   TrendingUp,
   Home,
-  MapPin
+  MapPin,
+  LogOut
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import Cookies from "js-cookie";
 
 const NAV_ITEMS = [
   { label: "Home", href: "/", icon: Home },
@@ -31,6 +33,11 @@ const NAV_ITEMS = [
 export default function Sidebar() {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
+  const [username, setUsername] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUsername(localStorage.getItem('username'));
+  }, []);
 
   return (
     <>
@@ -87,18 +94,33 @@ export default function Sidebar() {
             })}
           </nav>
 
-          {/* Footer / System Status */}
-          <div className="mt-auto px-4 py-4 bg-slate-900/50 rounded-xl border border-slate-800">
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
-                <div className="absolute inset-0 w-2 h-2 bg-emerald-500 rounded-full blur-sm animate-pulse"></div>
+          {/* Footer / User Info + Logout */}
+          <div className="mt-auto space-y-3">
+            {username && (
+              <div className="px-4 py-3 bg-slate-900/50 rounded-xl border border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 bg-indigo-500 rounded-full flex items-center justify-center text-sm font-bold text-white uppercase flex-shrink-0">
+                    {username.charAt(0)}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-white truncate">{username}</p>
+                    <p className="text-[10px] text-slate-500">Authenticated</p>
+                  </div>
+                </div>
               </div>
-              <div>
-                <p className="text-xs font-medium text-slate-300">System Online</p>
-                <p className="text-[10px] text-slate-500">v1.2.0 • AI Active</p>
-              </div>
-            </div>
+            )}
+            <button
+              onClick={() => {
+                Cookies.remove('auth_token');
+                localStorage.removeItem('auth_token');
+                localStorage.removeItem('username');
+                window.location.href = '/';
+              }}
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:bg-red-900/30 hover:text-red-300 transition-all duration-200 group"
+            >
+              <LogOut size={20} className="text-slate-500 group-hover:text-red-400 transition-colors" />
+              <span className="font-medium text-sm">Logout</span>
+            </button>
           </div>
         </div>
       </aside>
