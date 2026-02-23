@@ -32,16 +32,10 @@ export default function LoginPage() {
             const data = await res.json();
 
             if (data.success) {
-                // Store the token in a cookie for middleware processing
-                // Note: In a production app, this should ideally be handled via an HttpOnly cookie set by the server
-                // but since the architecture uses a separate express backend and next front, this is standard approach for Edge middleware parsing
-                Cookies.set('auth_token', data.token, { expires: 1 }); // expires in 1 day
-                
-                // Keep the token in local storage for API Auth headers as well (optional, but good practice if needed)
+                Cookies.set('auth_token', data.token, { expires: 1 });
                 localStorage.setItem('auth_token', data.token);
 
-                // Redirect to dashboard
-                router.push('/dashboard');
+                window.location.href = '/dashboard';
             } else {
                 setError(data.error || 'Invalid credentials');
             }
