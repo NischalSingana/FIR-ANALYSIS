@@ -53,13 +53,24 @@ export default function Home() {
     }, []);
 
     return (
-        <div className="flex flex-col items-center justify-center min-h-[85vh] text-center space-y-12 relative overflow-hidden">
+        <div className="flex-grow flex flex-col items-center justify-center h-full text-center space-y-12 relative overflow-hidden py-12">
             {/* Background Gradients */}
             <div className="absolute top-0 -left-20 w-72 h-72 bg-indigo-500/20 rounded-full blur-[100px] pointer-events-none" />
             <div className="absolute bottom-0 -right-20 w-80 h-80 bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none" />
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-purple-500/5 rounded-full blur-[150px] pointer-events-none" />
 
-            <div className="relative z-10 space-y-6 max-w-4xl px-4">
+            {/* Top Right Login Button */}
+            <div className="absolute top-6 right-8 z-50">
+                <Link 
+                    href="/login" 
+                    className="flex items-center gap-2 px-5 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 rounded-lg font-medium border border-slate-700 backdrop-blur-md transition-all shadow-lg hover:shadow-indigo-500/20 active:scale-95"
+                >
+                    <Shield size={16} className="text-indigo-400" />
+                    Secure Login
+                </Link>
+            </div>
+
+            <div className="relative z-10 space-y-6 max-w-4xl px-4 mt-16">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800/50 border border-slate-700 text-sm text-slate-300 mb-4">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                     System Operational v2.0
