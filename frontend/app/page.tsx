@@ -54,10 +54,13 @@ export default function Home() {
             .then(data => setStats(data))
             .catch(() => {});
 
-        const token = Cookies.get('auth_token');
-        if (token) {
-            setLoggedInUser(localStorage.getItem('username') || 'User');
-        }
+        // Avoid synchronous setState in effect
+        Promise.resolve().then(() => {
+            const token = Cookies.get('auth_token');
+            if (token) {
+                setLoggedInUser(localStorage.getItem('username') || 'User');
+            }
+        });
     }, []);
 
     return (
