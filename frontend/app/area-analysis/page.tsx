@@ -47,42 +47,7 @@ interface JurisdictionData {
   vehicle_distribution: { vehicle_type: string; count: number }[];
 }
 
-const OTHER_AREAS_LABEL = "Other Areas";
-
-const POLICE_STATIONS = [
-  // DCP CRIMES
-  "Governorpet (Crime)", "Krishnalanka (Crime)", "Machavaram (Crime)", "Patamata (Crime)",
-  "Satyanarayanapuram (Crime)", "Suryaraopet (Crime)", "Vijayawada I Town (Crime)", 
-  "Vijayawada II Town (Crime)", "CCS, Vijayawada", "Cyber Crime",
-  // DCP L&O 1 - Central Zone
-  "Gunadala", "Machavaram", "Patamata",
-  // DCP L&O 1 - South Zone
-  "Governorpet", "Krishnalanka", "Suryaraopet", "Krishna Lanka",
-  // DCP L&O 1 - Mahila
-  "Mahila UPS, Vijayawada",
-  // DCP L&O 1 - Generic / Vijayawada city-wide
-  "Vijayawada", "Vijayawada East", "Vijayawada City", "Labbipet, Vijayawada", "NTR Commissionerate", "Madhura Nagar",
-  // DCP L&O 2 - North Zone
-  "Ajith Singh Nagar", "Nunna", "Satyanarayanapuram", "Prasadampadu", "Enikepadu",
-  "Nidamanuru", "Ramavarappadu", "Payakapuram", "Auto Nagar",
-  // DCP L&O 2 - West Zone
-  "Bhavanipuram", "Ibrahimpatnam", "Vijayawada I Town", "Vijayawada II Town",
-  "Vidyadharapuram", "Kummaripalem", "Gollapudi",
-  // DCP L&O 2 - Rural
-  "Vijayawada Rural",
-  // DCP Traffic
-  "Vijayawada Traffic I (T)", "Vijayawada Traffic II (T)",
-  "Vijayawada Traffic III (T)", "Vijayawada Traffic IV (T)", "Vijayawada Traffic V (T)",
-  // Mylavaram SDPO
-  "G. Konduru", "Mylavaram", "Reddigudem",
-  // Tiruvuru Circle
-  "A. Konduru", "Gampalagudem", "Tiruvuru", "Vissannapet",
-  // Nandigama SDPO
-  "Nandigama", "Chillakallu", "Jaggaiahpet", "Penuganchiprolu",
-  "Vatsavai", "Chandarlapadu", "Kanchikacherla", "Veerulapadu",
-  // Catch-all
-  OTHER_AREAS_LABEL
-];
+const UNKNOWN_AREA_LABEL = "Unknown Area";
 
 const SEVERITY_COLORS: Record<string, string> = {
   Fatal: "#ef4444",
@@ -108,7 +73,7 @@ type SortOption = 'accidents-high' | 'accidents-low' | 'fatality-high' | 'alphab
 export default function AreaAnalysisPage() {
   const [allMarkers, setAllMarkers] = useState<AccidentMarker[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedStation, setSelectedStation] = useState<string>(POLICE_STATIONS[0]);
+  const [selectedStation, setSelectedStation] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>('accidents-high');
   const [selectedIncident, setSelectedIncident] = useState<AccidentMarker | null>(null);
@@ -139,6 +104,7 @@ export default function AreaAnalysisPage() {
   }, []);
 
   useEffect(() => {
+    if (!selectedStation) return;
     fetchInsights(selectedStation);
   }, [selectedStation]);
 
@@ -146,10 +112,9 @@ export default function AreaAnalysisPage() {
     setLoadingData(true);
     setError(null);
     try {
-      const queryArea = station === OTHER_AREAS_LABEL ? "OTHER AREAS" : station;
       const url = forceRefresh 
-          ? `${API_BASE_URL}/jurisdictions/${encodeURIComponent(queryArea)}/insights?refresh=true` 
-          : `${API_BASE_URL}/jurisdictions/${encodeURIComponent(queryArea)}/insights`;
+          ? `${API_BASE_URL}/areas/${encodeURIComponent(station)}/insights?refresh=true` 
+          : `${API_BASE_URL}/areas/${encodeURIComponent(station)}/insights`;
       const res = await fetch(url);
       const result = await res.json();
       if (result.success) {
@@ -173,76 +138,49 @@ export default function AreaAnalysisPage() {
     }
   };
 
-  const cleanNameForMatch = (name: string) => {
-    return name.replace(/ \(Crime\)$/i, '')
-               .replace(/ \(T\)$/i, '')
-               .replace(/, Vijayawada$/i, '')
-               .trim().toLowerCase();
+  const getAreaLabel = (marker: AccidentMarker) => {
+    const label = (marker.area || "").trim();
+    return label.length > 0 ? label : UNKNOWN_AREA_LABEL;
   };
 
-  const isMatch = (cleanedSearch: string, dbArea: string) => {
-    const exactGeneric = ['vijayawada', 'vijayawada city'];
-    if (exactGeneric.includes(cleanedSearch)) {
-      return dbArea === cleanedSearch;
-    }
-    const prefixGeneric = ['vijayawada rural', 'ntr commissionerate'];
-    if (prefixGeneric.includes(cleanedSearch)) {
-      return dbArea === cleanedSearch || dbArea.startsWith(cleanedSearch + ' ');
-    }
-    try {
-      const flexiblePattern = cleanedSearch
-        .replace(/[*+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/\./g, '.?')
-        .replace(/ /g, '[\\s.]?');
-      const regex = new RegExp(`(?:^|\\b)${flexiblePattern}`, 'i');
-      return regex.test(dbArea);
-    } catch {
-      return dbArea.includes(cleanedSearch);
-    }
-  };
-
-  const isMarkerMatchedByAnyStation = (m: AccidentMarker): boolean => {
-    const dbArea = (m.area || "").toLowerCase();
-    return POLICE_STATIONS.filter(s => s !== OTHER_AREAS_LABEL).some(station => {
-      const cleanedSearch = cleanNameForMatch(station);
-      return isMatch(cleanedSearch, dbArea);
+  const areaStats = useMemo(() => {
+    const map = new Map<string, { total: number; fatal: number }>();
+    allMarkers.forEach((marker) => {
+      const area = getAreaLabel(marker);
+      const current = map.get(area) || { total: 0, fatal: 0 };
+      current.total += 1;
+      if (marker.severity === 'Fatal') current.fatal += 1;
+      map.set(area, current);
     });
-  };
 
-  const stationStats = useMemo(() => {
-    return POLICE_STATIONS.map(station => {
-      if (station === OTHER_AREAS_LABEL) {
-        const mks = allMarkers.filter(m => !isMarkerMatchedByAnyStation(m));
-        const total = mks.length;
-        const fatal = mks.filter(m => m.severity === 'Fatal').length;
-        return { station, total, fatalityRate: total > 0 ? (fatal / total) * 100 : 0 };
-      }
-      const cleanedSearch = cleanNameForMatch(station);
-      const mks = allMarkers.filter(m => {
-        const dbArea = (m.area || "").toLowerCase();
-        return isMatch(cleanedSearch, dbArea);
-      });
-      const total = mks.length;
-      const fatal = mks.filter(m => m.severity === 'Fatal').length;
-      const fatalityRate = total > 0 ? (fatal / total) * 100 : 0;
-      return { station, total, fatalityRate };
-    });
+    return [...map.entries()].map(([area, stats]) => ({
+      area,
+      total: stats.total,
+      fatalityRate: stats.total > 0 ? (stats.fatal / stats.total) * 100 : 0
+    }));
   }, [allMarkers]);
 
+  useEffect(() => {
+    if (!selectedStation && areaStats.length > 0) {
+      const sorted = [...areaStats].sort((a, b) => b.total - a.total);
+      setSelectedStation(sorted[0].area);
+    }
+  }, [areaStats, selectedStation]);
+
   const filteredStations = useMemo(() => {
-    let result = [...stationStats];
+    let result = [...areaStats];
     if (searchQuery) {
-      result = result.filter(s => s.station.toLowerCase().includes(searchQuery.toLowerCase()));
+      result = result.filter(s => s.area.toLowerCase().includes(searchQuery.toLowerCase()));
     }
     result.sort((a, b) => {
       if (sortBy === 'alphabetical') {
-        return a.station.localeCompare(b.station);
+        return a.area.localeCompare(b.area);
       } else if (sortBy === 'accidents-high') {
         if (b.total !== a.total) return b.total - a.total;
-        return a.station.localeCompare(b.station);
+        return a.area.localeCompare(b.area);
       } else if (sortBy === 'accidents-low') {
         if (a.total !== b.total) return a.total - b.total;
-        return a.station.localeCompare(b.station);
+        return a.area.localeCompare(b.area);
       } else if (sortBy === 'fatality-high') {
         if (b.fatalityRate !== a.fatalityRate) return b.fatalityRate - a.fatalityRate;
         return b.total - a.total;
@@ -250,17 +188,11 @@ export default function AreaAnalysisPage() {
       return 0;
     });
     return result;
-  }, [searchQuery, stationStats, sortBy]);
+  }, [searchQuery, areaStats, sortBy]);
 
   const activeMarkers = useMemo(() => {
-    if (selectedStation === OTHER_AREAS_LABEL) {
-      return allMarkers.filter(m => !isMarkerMatchedByAnyStation(m));
-    }
-    const cleanedSearch = cleanNameForMatch(selectedStation);
-    return allMarkers.filter(m => {
-      const dbArea = (m.area || "").toLowerCase();
-      return isMatch(cleanedSearch, dbArea);
-    });
+    if (!selectedStation) return [];
+    return allMarkers.filter(m => getAreaLabel(m) === selectedStation);
   }, [selectedStation, allMarkers]);
 
   const mappableMarkers = useMemo(() => {
@@ -299,7 +231,7 @@ export default function AreaAnalysisPage() {
               <MapPin className="text-teal-400" size={32} /> Area-Wise Map Analysis
             </h1>
             <p className="text-slate-400 mt-2">
-              Select a police station to view granular map coordinates and local AI insights.
+              Select an area in NTR district to view map coordinates and local AI insights.
             </p>
           </div>
           <div className="text-right flex-shrink-0">
@@ -318,7 +250,7 @@ export default function AreaAnalysisPage() {
               <Search className="absolute left-3 top-3 text-slate-400" size={18} />
               <input 
                 type="text" 
-                placeholder="Search stations..." 
+                placeholder="Search areas..." 
                 className="w-full bg-slate-800 border border-slate-600 rounded-lg py-2.5 pl-10 pr-4 text-slate-200 focus:outline-none focus:ring-1 focus:ring-teal-500"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -343,22 +275,22 @@ export default function AreaAnalysisPage() {
             </div>
 
             <div className="mt-3 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              {filteredStations.length} Jurisdictions
+              {filteredStations.length} Areas
             </div>
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar p-2">
-            {filteredStations.map(({ station, total, fatalityRate }) => (
+            {filteredStations.map(({ area, total, fatalityRate }) => (
               <button
-                key={station}
-                onClick={() => { setSelectedStation(station); setSelectedIncident(null); }}
+                key={area}
+                onClick={() => { setSelectedStation(area); setSelectedIncident(null); }}
                 className={`w-full text-left px-4 py-3 rounded-xl mb-1 transition-colors flex justify-between items-center ${
-                  selectedStation === station 
+                  selectedStation === area 
                     ? "bg-teal-500/20 text-teal-300 font-medium border border-teal-500/30" 
                     : "text-slate-300 hover:bg-slate-800/80 border border-transparent"
                 }`}
               >
                 <div className="flex flex-col min-w-0 pr-2">
-                    <span className="truncate">{station}</span>
+                    <span className="truncate">{area}</span>
                     <span className="text-[10px] opacity-70 mt-0.5" title={`${fatalityRate.toFixed(1)}% fatality rate`}>Fatality: {fatalityRate.toFixed(1)}%</span>
                 </div>
                 <div className="flex-shrink-0 bg-slate-800/80 px-2 py-0.5 rounded text-xs border border-slate-700 font-mono" title={`${total} accidents`}>

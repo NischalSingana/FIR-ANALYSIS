@@ -24,6 +24,7 @@ const MiniMap = dynamic(() => import("@/components/MiniMap"), {
 interface AccidentDetail {
     id: number;
     fir_number: string;
+    police_station?: string | null;
     incident_date: string;
     reported_date: string;
     cause: string;
@@ -215,6 +216,10 @@ export default function AccidentDetailPage() {
                             <div>
                                 <h3 className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-2">Location Details</h3>
                                 <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50">
+                                    <p className="text-slate-300 text-sm mb-3">
+                                        <span className="font-semibold text-slate-400">Police Station :- </span>
+                                        {accident.police_station || 'Not available'}
+                                    </p>
                                     <p className="text-slate-200 font-medium flex items-center gap-2 mb-4">
                                         <MapPin size={18} className="text-rose-400" />
                                         {accident.location ? 

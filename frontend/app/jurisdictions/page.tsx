@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useMemo } from 'react';
 import { 
     RefreshCw, Shield, MapPin, AlertTriangle, 
-    BarChart2, Briefcase, ChevronDown 
+    BarChart2, Briefcase, ChevronDown, Search, ArrowUpDown
 } from 'lucide-react';
 import { 
     BarChart, Bar, XAxis, YAxis, CartesianGrid, 
     ResponsiveContainer, Tooltip as RechartsTooltip, Cell
 } from 'recharts';
+import { GoogleMap, useJsApiLoader, MarkerF, InfoWindowF } from "@react-google-maps/api";
+import { GOOGLE_MAPS_LIBRARIES } from "@/lib/google-maps";
 import { API_BASE_URL } from "@/lib/api";
 
 interface JurisdictionData {
@@ -36,15 +38,30 @@ interface ExclusiveSummaryItem {
     fatality_rate: number;
 }
 
-const DCP_OPTIONS = [
-    "DCP CRIMES",
-    "DCP LAW & ORDER - 1",
-    "DCP LAW & ORDER - 2",
-    "DCP TRAFFIC",
-    "MYLAVARAM SDPO",
-    "NANDIGAMA SDPO",
-    "OTHER AREAS"
-];
+interface AccidentMarker {
+    id: number;
+    fir_number: string;
+    severity: string;
+    cause: string;
+    incident_date: string;
+    address: string;
+    area: string;
+    city: string;
+    police_station: string | null;
+    lat: number | null;
+    lng: number | null;
+}
+
+const OTHER_STATIONS_LABEL = "OTHER STATIONS";
+type SortOption = 'accidents-high' | 'accidents-low' | 'fatality-high' | 'alphabetical';
+const SEVERITY_COLORS: Record<string, string> = {
+    Fatal: "#ef4444",
+    Grievous: "#f59e0b",
+    "Simple": "#3b82f6",
+    "Non-Injury": "#10b981",
+    Unknown: "#6b7280",
+    "Non-Fatal": "#3b82f6"
+};
 
 export default function JurisdictionsPage() {
     const [selectedArea, setSelectedArea] = useState<string | null>(null);
@@ -54,9 +71,20 @@ export default function JurisdictionsPage() {
     const [error, setError] = useState<string | null>(null);
     const [exclusiveSummary, setExclusiveSummary] = useState<ExclusiveSummaryItem[]>([]);
     const [totalRecords, setTotalRecords] = useState(0);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [sortBy, setSortBy] = useState<SortOption>('accidents-high');
+    const [allMarkers, setAllMarkers] = useState<AccidentMarker[]>([]);
+    const [mapLoading, setMapLoading] = useState(true);
+    const [selectedIncident, setSelectedIncident] = useState<AccidentMarker | null>(null);
 
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
+
+    const { isLoaded } = useJsApiLoader({
+        id: "google-map-script",
+        googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+        libraries: GOOGLE_MAPS_LIBRARIES,
+    });
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -77,7 +105,8 @@ export default function JurisdictionsPage() {
             if (summaryResult.success) {
                 setExclusiveSummary(summaryResult.breakdown);
                 setTotalRecords(summaryResult.total_records);
-                const initialArea = "DCP CRIMES";
+                const firstStation = summaryResult.breakdown.find((item: ExclusiveSummaryItem) => item.total > 0)?.name || OTHER_STATIONS_LABEL;
+                const initialArea = firstStation;
                 setSelectedArea(initialArea);
                 fetchInsights(initialArea);
             }
@@ -88,6 +117,16 @@ export default function JurisdictionsPage() {
             setError("Failed to load jurisdictions list.");
             setLoadingList(false);
         });
+    }, []);
+
+    useEffect(() => {
+        fetch(`${API_BASE_URL}/map/locations?all=true`)
+            .then(res => res.json())
+            .then(result => {
+                if (result.success) setAllMarkers(result.data || []);
+                setMapLoading(false);
+            })
+            .catch(() => setMapLoading(false));
     }, []);
 
     const fetchInsights = async (area: string, forceRefresh = false) => {
@@ -126,9 +165,55 @@ export default function JurisdictionsPage() {
         fetchInsights(area);
     };
 
-    const getCountForDcp = (name: string) => {
+    const getCountForStation = (name: string) => {
         return exclusiveSummary.find(s => s.name === name)?.total ?? 0;
     };
+
+    const filteredStations = useMemo(() => {
+        let result = [...exclusiveSummary];
+
+        if (searchQuery.trim()) {
+            result = result.filter((s) =>
+                s.name.toLowerCase().includes(searchQuery.toLowerCase())
+            );
+        }
+
+        result.sort((a, b) => {
+            if (sortBy === 'accidents-high') return b.total - a.total;
+            if (sortBy === 'accidents-low') return a.total - b.total;
+            if (sortBy === 'fatality-high') return b.fatality_rate - a.fatality_rate;
+            return a.name.localeCompare(b.name);
+        });
+
+        return result;
+    }, [exclusiveSummary, searchQuery, sortBy]);
+
+    const activeMarkers = useMemo(() => {
+        if (!selectedArea) return [];
+        return allMarkers.filter((marker) => marker.police_station === selectedArea);
+    }, [allMarkers, selectedArea]);
+
+    const mappableMarkers = useMemo(() => {
+        return activeMarkers.filter((marker) => marker.lat !== null && marker.lng !== null);
+    }, [activeMarkers]);
+
+    const mapCenter = useMemo(() => {
+        if (mappableMarkers.length === 0) return { lat: 16.5062, lng: 80.6200 };
+        const latSum = mappableMarkers.reduce((sum, m) => sum + (m.lat || 0), 0);
+        const lngSum = mappableMarkers.reduce((sum, m) => sum + (m.lng || 0), 0);
+        return {
+            lat: latSum / mappableMarkers.length,
+            lng: lngSum / mappableMarkers.length
+        };
+    }, [mappableMarkers]);
+
+    const mapOptions = useMemo(() => ({
+        disableDefaultUI: false,
+        zoomControl: true,
+        streetViewControl: false,
+        mapTypeControl: false,
+        fullscreenControl: true,
+    }), []);
 
     if (loadingList) {
         return (
@@ -144,10 +229,10 @@ export default function JurisdictionsPage() {
             <div className="relative z-[100] flex flex-col md:flex-row justify-between items-start md:items-center gap-4 glass p-6 rounded-2xl border border-indigo-500/30">
                 <div>
                     <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-purple-400 flex items-center gap-3">
-                        <MapPin className="text-indigo-400" size={32} /> SDPO Office Analysis
+                        <MapPin className="text-indigo-400" size={32} /> Jurisdiction Wise Analysis
                     </h1>
                     <p className="text-slate-400 mt-2">
-                        Hyper-local AI analysis of accident patterns by SDPO Offices.
+                        Police station-wise AI analysis using FIR P.S. field mapping.
                     </p>
                 </div>
                 
@@ -156,23 +241,63 @@ export default function JurisdictionsPage() {
                         className="w-full bg-slate-800 border border-slate-600 text-slate-200 py-3 px-4 rounded-xl focus-within:ring-2 focus-within:ring-indigo-500 font-medium text-lg cursor-pointer flex items-center justify-between transition-colors hover:bg-slate-700"
                         onClick={() => setDropdownOpen(!dropdownOpen)}
                     >
-                        <span className="truncate">{selectedArea || "Select SDPO Office"}</span>
+                        <span className="truncate">{selectedArea || "Select Police Station"}</span>
                         <ChevronDown size={20} className={`text-slate-400 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
                     </div>
 
                     {dropdownOpen && (
                         <div className="absolute z-[100] w-full mt-2 bg-slate-900 border border-slate-600 rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
-                            <div className="flex flex-col w-full p-2">
-                                {DCP_OPTIONS.map((dcp) => {
-                                    const count = getCountForDcp(dcp);
+                            <div className="p-3 border-b border-slate-700/70 bg-slate-900/80">
+                                <div className="relative">
+                                    <Search className="absolute left-3 top-3 text-slate-400" size={16} />
+                                    <input
+                                        type="text"
+                                        placeholder="Search stations..."
+                                        className="w-full bg-slate-800 border border-slate-600 rounded-lg py-2.5 pl-9 pr-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                    />
+                                </div>
+                                <div className="mt-2 relative">
+                                    <ArrowUpDown className="absolute left-3 top-2.5 text-slate-400" size={14} />
+                                    <select
+                                        value={sortBy}
+                                        onChange={(e) => setSortBy(e.target.value as SortOption)}
+                                        className="w-full bg-slate-800 border border-slate-600 rounded-lg py-2 pl-9 pr-7 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
+                                    >
+                                        <option value="accidents-high">Sort by: Accidents (High-Low)</option>
+                                        <option value="accidents-low">Sort by: Accidents (Low-High)</option>
+                                        <option value="fatality-high">Sort by: Fatality Rate</option>
+                                        <option value="alphabetical">Sort by: Alphabetical</option>
+                                    </select>
+                                </div>
+                                <div className="mt-2 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                                    {filteredStations.length} Jurisdictions
+                                </div>
+                            </div>
+
+                            <div className="max-h-80 overflow-y-auto custom-scrollbar p-2">
+                                {filteredStations.map((station) => {
+                                    const count = getCountForStation(station.name);
                                     return (
                                         <div 
-                                            key={dcp}
-                                            className={`flex items-center justify-between px-4 py-3 rounded-lg cursor-pointer transition-colors ${selectedArea === dcp ? 'bg-indigo-500/20 text-indigo-300 font-bold' : 'hover:bg-slate-800 text-slate-200 font-medium'}`}
-                                            onClick={() => handleSelect(dcp)}
+                                            key={station.name}
+                                            className={`flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition-colors mb-1 ${
+                                                selectedArea === station.name
+                                                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                                                    : 'hover:bg-slate-800 text-slate-200 border border-transparent'
+                                            }`}
+                                            onClick={() => handleSelect(station.name)}
                                         >
-                                            <span className="tracking-wide">{dcp}</span>
-                                            <span className="text-xs font-mono bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700">{count}</span>
+                                            <div className="flex flex-col min-w-0 pr-2">
+                                                <span className="truncate text-sm">{station.name}</span>
+                                                <span className="text-[10px] opacity-70 mt-0.5">
+                                                    Fatality: {station.fatality_rate.toFixed(1)}%
+                                                </span>
+                                            </div>
+                                            <span className="text-xs font-mono bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700">
+                                                {count}
+                                            </span>
                                         </div>
                                     );
                                 })}
@@ -186,7 +311,7 @@ export default function JurisdictionsPage() {
             {exclusiveSummary.length > 0 && (
                 <div className="glass p-4 rounded-2xl border border-slate-700/50">
                     <div className="flex items-center justify-between mb-3">
-                        <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Exclusive Jurisdiction Breakdown (No Overlaps)</p>
+                        <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Police Station Breakdown (P.S. Mapping)</p>
                         <p className="text-sm font-bold text-indigo-400">Total: {totalRecords} FIRs</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -230,6 +355,70 @@ export default function JurisdictionsPage() {
                 </div>
             )}
 
+            {/* Jurisdiction Map */}
+            <div className="h-[380px] rounded-2xl border border-slate-700 overflow-hidden relative glass w-full">
+                <div className="absolute top-4 left-4 z-10 glass px-5 py-3 rounded-xl border border-slate-600 shadow-2xl flex items-center gap-6">
+                    <div>
+                        <p className="text-xs text-slate-400 font-bold uppercase tracking-wider">Police Station</p>
+                        <p className="text-white font-semibold text-lg">{selectedArea || 'N/A'}</p>
+                    </div>
+                    <div className="h-10 w-px bg-slate-700" />
+                    <div>
+                        <p className="text-xs text-slate-400 font-bold uppercase tracking-wider">Records</p>
+                        <div className="flex items-center gap-2">
+                            <MapPin size={16} className="text-rose-400" />
+                            <p className="text-white font-bold text-xl">{activeMarkers.length}</p>
+                        </div>
+                    </div>
+                </div>
+
+                {(!isLoaded || mapLoading) ? (
+                    <div className="w-full h-full bg-slate-900/80 flex items-center justify-center">
+                        <div className="w-8 h-8 border-4 border-slate-700 border-t-indigo-500 rounded-full animate-spin" />
+                    </div>
+                ) : (
+                    <GoogleMap
+                        mapContainerStyle={{ width: "100%", height: "100%" }}
+                        center={mapCenter}
+                        zoom={mappableMarkers.length === 0 ? 11 : 13}
+                        options={mapOptions}
+                        onClick={() => setSelectedIncident(null)}
+                    >
+                        {mappableMarkers.map((marker) => (
+                            <MarkerF
+                                key={marker.id}
+                                position={{ lat: marker.lat!, lng: marker.lng! }}
+                                onClick={() => setSelectedIncident(marker)}
+                                icon={{
+                                    path: google.maps.SymbolPath.CIRCLE,
+                                    fillColor: SEVERITY_COLORS[marker.severity] || SEVERITY_COLORS.Unknown,
+                                    fillOpacity: 0.9,
+                                    strokeWeight: 2,
+                                    strokeColor: "#ffffff",
+                                    scale: marker.severity === "Fatal" ? 10 : 7,
+                                }}
+                            />
+                        ))}
+
+                        {selectedIncident && selectedIncident.lat && selectedIncident.lng && (
+                            <InfoWindowF
+                                position={{ lat: selectedIncident.lat, lng: selectedIncident.lng }}
+                                onCloseClick={() => setSelectedIncident(null)}
+                            >
+                                <div className="p-2 min-w-[220px] text-slate-900">
+                                    <h3 className="font-bold border-b pb-1 mb-2">FIR #{selectedIncident.fir_number}</h3>
+                                    <div className="space-y-1 text-sm">
+                                        <p><span className="font-medium">Severity:</span> {selectedIncident.severity}</p>
+                                        <p><span className="font-medium">Area:</span> {selectedIncident.area || 'Unknown Area'}</p>
+                                        <p><span className="font-medium">Address:</span> {selectedIncident.address || 'Unknown'}</p>
+                                    </div>
+                                </div>
+                            </InfoWindowF>
+                        )}
+                    </GoogleMap>
+                )}
+            </div>
+
             {loadingData && (
                 <div className="flex flex-col items-center justify-center py-20 text-slate-400">
                     <RefreshCw className="animate-spin mb-4 text-indigo-500" size={40} />
@@ -248,7 +437,7 @@ export default function JurisdictionsPage() {
                     
                     {/* Top Stats Grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                        <StatCard label="Total Accidents" value={data.total_accidents} sub="in this SDPO Office" color="blue" />
+                        <StatCard label="Total Accidents" value={data.total_accidents} sub="in this police station" color="blue" />
                         <StatCard label="Fatality Rate" value={`${data.fatality_percentage || 0}%`} sub="of total accidents" color="red" />
                         <StatCard label="Most Common Cause" value={data.most_common_cause || 'Unknown'} sub="primary risk factor" color="orange" />
                         <StatCard label="Vulnerable Age" value={data.high_risk_age_group || 'Unknown'} sub="highest risk group" color="purple" />

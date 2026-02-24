@@ -8,6 +8,7 @@
 
 const db = require('../db');
 const axios = require('axios');
+const { resolveCanonicalStation } = require('../utils/policeStationResolver');
 
 // ========================================================================
 // GET /api/map/locations — All accident markers for the map
@@ -20,7 +21,7 @@ exports.getMapLocations = async (req, res) => {
     const result = await db.query(`
       SELECT 
         a.id, a.fir_number, a.severity, a.cause, a.incident_date,
-        a.confidence_score,
+        a.confidence_score, a.raw_text,
         l.address, l.area, l.city, l.latitude, l.longitude,
         (SELECT COUNT(*) FROM victims v WHERE v.accident_id = a.id) as victim_count,
         (SELECT COUNT(*) FROM victims v WHERE v.accident_id = a.id AND v.is_fatality = true) as fatality_count
@@ -39,6 +40,7 @@ exports.getMapLocations = async (req, res) => {
       address: row.address,
       area: row.area || '',
       city: row.city || '',
+      police_station: resolveCanonicalStation(row.raw_text, row.area),
       lat: row.latitude ? parseFloat(row.latitude) : null,
       lng: row.longitude ? parseFloat(row.longitude) : null,
       victim_count: parseInt(row.victim_count),

@@ -5,7 +5,7 @@ const path = require('path');
 const firController = require('../controllers/firController');
 const insightsController = require('../controllers/insightsController');
 const mapController = require('../controllers/mapController');
-const jurisdictionController = require('../controllers/jurisdictionController');
+const jurisdictionController = require('../controllers/jurisdictionPsController');
 
 // Multer Storage Configuration
 const storage = multer.diskStorage({
@@ -49,6 +49,7 @@ router.get('/jurisdictions', jurisdictionController.getJurisdictionsSummary);
 router.get('/jurisdictions/hierarchy', jurisdictionController.getJurisdictionHierarchy);
 router.get('/jurisdictions/exclusive-summary', jurisdictionController.getExclusiveSummary);
 router.get('/jurisdictions/:area/insights', jurisdictionController.getJurisdictionInsights);
+router.get('/areas/:area/insights', jurisdictionController.getAreaInsights);
 
 // ================ Map & Geocoding ================
 router.get('/map/locations', mapController.getMapLocations);

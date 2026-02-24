@@ -10,6 +10,7 @@ const path = require('path');
 const db = require('../db');
 const { geocodeAddress } = require('../services/geocoder');
 const { uploadToR2, deleteFromR2, getFileStream, listR2Files, downloadR2ToLocal } = require('../services/r2Storage');
+const { extractPoliceStation } = require('../utils/policeStationResolver');
 
 // ... (existing code)
 
@@ -538,6 +539,7 @@ exports.getAccidentById = async (req, res) => {
             success: true,
             data: {
                 ...accidentData,
+                police_station: extractPoliceStation(accidentData.raw_text),
                 location: location.rows[0] || null,
                 victims: victims.rows,
                 vehicles: vehicles.rows,
